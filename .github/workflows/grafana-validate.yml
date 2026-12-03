@@ -18,10 +18,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install yq
-        uses: mikefarah/yq@v4.44.1
+        uses: mikefarah/yq@v4.54.3
 
       - name: Check dashboard datasource references
         run: bash infra/grafana/check-datasources.sh
