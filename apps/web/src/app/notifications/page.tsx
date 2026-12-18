@@ -1,66 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useNotifications, Notification } from "@/hooks/useNotifications";
+import { useNotifications, type Notification } from "@/hooks/useNotifications";
 import { useWalletContext } from "@/components/WalletProvider";
-import { EmptyStateIllustration } from "@/components/ui/EmptyStateIllustration";
-
-function truncateAddress(addr: string): string {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
-function buildMessage(notification: Notification): React.ReactNode {
-  const actor = truncateAddress(notification.actor);
-  const { type, postId, proposalId, parameter, amountXlm, excerpt } = notification;
-
-  const actorLink = (
-    <Link
-      href={`/profile/${notification.actor}`}
-      className="font-medium text-violet-400 hover:underline"
-    >
-      @{actor}
-    </Link>
-  );
-
-  const postRef = (
-    <Link
-      href={postId !== undefined ? `/posts/${postId}` : "#"}
-      className="font-medium text-violet-400 hover:underline"
-    >
-      {excerpt ? `"${excerpt}"` : postId !== undefined ? `post #${postId}` : "a post"}
-    </Link>
-  );
-
-  switch (type) {
-    case "follow":
-      return <>{actorLink} started following you</>;
-    case "like":
-      return (
-        <>
-          {actorLink} liked your post — {postRef}
-        </>
-      );
-    case "tip":
-      return (
-        <>
-          {actorLink} tipped {amountXlm ?? "?"} XLM on {postRef}
-        </>
-      );
-    case "governance":
-      return (
-        <>
-          {actorLink}{" "}
-          {parameter ? `executed proposal for ${parameter}` : "created a new governance proposal"} —{" "}
-          <Link href="/governance" className="font-medium text-violet-400 hover:underline">
-            view proposal #{proposalId}
-          </Link>
-        </>
-      );
-    default:
-      return "Unknown notification";
-  }
-}
+import { buildNotificationMessage } from "@/components/NotificationList";
 
 function NotificationRow({
   notification,
@@ -100,7 +43,7 @@ function NotificationRow({
         aria-hidden="true"
       />
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-[var(--foreground)]">{buildMessage(notification)}</p>
+        <p className="text-sm text-[var(--foreground)]">{buildNotificationMessage(notification)}</p>
         <time className="text-xs text-[var(--text-muted)]" dateTime={notification.timestamp}>
           {ts}
         </time>
