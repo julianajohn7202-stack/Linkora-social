@@ -287,6 +287,17 @@ jobs:
           MAX_CHECKPOINT_AGE_SEC: 120
         run: bash scripts/check_staging_indexer_advancement.sh
 
+      - name: Check staging service revision consistency
+        env:
+          STAGING_HOST: ${{ vars.STAGING_HOST }}
+          STAGING_USER: ${{ vars.STAGING_USER }}
+          COMPOSE_PROJECT: linkora-staging
+          REVISION_WINDOW_SECONDS: 60
+          REVISION_SAMPLE_INTERVAL_SECONDS: 10
+        run: |
+          MANIFEST="$(ls -t deployment-manifests/*.json | head -n1)"
+          bash scripts/check_staging_revisions.sh "$MANIFEST"
+
       - name: Upload deployment manifest
         if: success()
         uses: actions/upload-artifact@v4

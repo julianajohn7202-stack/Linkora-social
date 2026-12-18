@@ -63,5 +63,8 @@ jobs:
       - name: Generate SDK docs
         run: pnpm --filter linkora-sdk docs
 
+      - name: Validate generated SDK HTML links
+        run: python scripts/validate_generated_html_links.py packages/sdk/docs
+
 # deploy-docs job removed — GitHub Pages is not enabled on this repo.
 # Re-add when https://github.com/Epta-Node/Linkora-social/settings/pages is configured.
