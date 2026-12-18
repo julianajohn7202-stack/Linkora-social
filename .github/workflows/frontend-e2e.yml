@@ -14,13 +14,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # Node version is pinned in .node-version (single source of truth
           # across CI, setup.sh, and package.json engines fields).
@@ -51,6 +51,7 @@ jobs:
           npx wait-on http://localhost:3000 http://localhost:3001/health http://localhost:8000/health --timeout 60000
 
       - name: Run E2E tests
+        id: e2e
         working-directory: apps/web
         env:
           CI: true
@@ -60,6 +61,19 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: playwright-report
+          name: playwright-report-${{ github.run_id }}
           path: apps/web/playwright-report/
           retention-days: 30
+
+      # Traces and screenshots are only produced for failing tests
+      # (trace: on-first-retry, screenshot: only-on-failure in playwright.config.ts).
+      # Uploading them unconditionally on failure avoids storing browser
+      # artifacts for green runs while still giving engineers everything
+      # needed to diagnose a remote failure.
+      - name: Upload traces and screenshots
+        uses: actions/upload-artifact@v4
+        if: failure() && steps.e2e.outcome == 'failure'
+        with:
+          name: e2e-failure-artifacts-${{ github.run_id }}
+          path: apps/web/test-results/
+          retention-days: 7

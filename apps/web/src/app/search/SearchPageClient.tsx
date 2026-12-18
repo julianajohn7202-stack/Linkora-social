@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   Post,
   PostCard,
@@ -11,6 +11,7 @@ import {
 } from "@/components/PostCard";
 import { Profile, ProfileCard } from "@/components/ProfileCard";
 import SearchBar from "@/components/SearchBar";
+import { useSearch } from "@/hooks/useSearch";
 
 type Tab = "posts" | "profiles";
 type Sort = "relevance" | "recent" | "most_tipped";
@@ -38,28 +39,7 @@ function toDateEnd(value: string): number | null {
   return Number.isNaN(time) ? null : time;
 }
 
-function readPosts(data: unknown): Post[] {
-  if (Array.isArray(data)) return data as Post[];
-  if (data && typeof data === "object" && Array.isArray((data as { posts?: unknown }).posts)) {
-    return (data as { posts: Post[] }).posts;
-  }
-  return [];
-}
-
-function readProfiles(data: unknown): Profile[] {
-  if (Array.isArray(data)) return data as Profile[];
-  if (
-    data &&
-    typeof data === "object" &&
-    Array.isArray((data as { profiles?: unknown }).profiles)
-  ) {
-    return (data as { profiles: Profile[] }).profiles;
-  }
-  return [];
-}
-
 export function SearchPageClient() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const query = searchParams.get("q") ?? "";
@@ -68,72 +48,51 @@ export function SearchPageClient() {
   const from = searchParams.get("from") ?? "";
   const to = searchParams.get("to") ?? "";
 
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { results, isLoading: loading, error, search, clearResults } = useSearch<Post | Profile>({
+    endpoint: activeTab === "profiles" ? "/api/profiles/search" :
+      INDEXER_API_URL ? "/api/search/posts" : "/api/search",
+    resultKey: activeTab,
+  });
+
+  useEffect(() => {
+    search(query);
+    return clearResults;
+  }, [clearResults, query, search]);
+
+  const posts = activeTab === "posts" ? results as Post[] : [];
+  const profiles = activeTab === "profiles" ? results as Profile[] : [];
+
+  const [historyRevision, setHistoryRevision] = useState(0);
+
+  useEffect(() => {
+    const restoreSearch = () => setHistoryRevision((revision) => revision + 1);
+    window.addEventListener("popstate", restoreSearch);
+    return () => window.removeEventListener("popstate", restoreSearch);
+  }, []);
 
   const updateParams = (updates: Record<string, string>) => {
-    const next = new URLSearchParams(searchParams.toString());
+    const next = new URLSearchParams(window.location.search);
 
     Object.entries(updates).forEach(([key, value]) => {
       if (value) next.set(key, value);
       else next.delete(key);
     });
 
-    router.replace(`/search?${next.toString()}`, { scroll: false });
+    if (next.toString() === new URLSearchParams(window.location.search).toString()) return;
+    const url = `/search?${next.toString()}`;
+    if ("tab" in updates) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
   };
 
   const submitSearch = (nextQuery: string) => {
-    const next = new URLSearchParams(searchParams.toString());
+    const next = new URLSearchParams(window.location.search);
     next.set("q", nextQuery);
     next.delete("from");
     next.delete("to");
-    router.push(`/search?${next.toString()}`);
-  };
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setPosts([]);
-      setProfiles([]);
-      setLoading(false);
-      setError(null);
-      return;
+    if (next.toString() !== new URLSearchParams(window.location.search).toString()) {
+      window.history.pushState(null, "", `/search?${next.toString()}`);
     }
-
-    const controller = new AbortController();
-    const path = activeTab === "profiles" ? "/api/profiles/search" : "/api/search";
-
-    setLoading(true);
-    setError(null);
-
-    fetch(`${INDEXER_API_URL}${path}?q=${encodeURIComponent(trimmed)}`, {
-      signal: controller.signal,
-    })
-      .then((response) => {
-        if (!response.ok) throw new Error("Search request failed.");
-        return response.json();
-      })
-      .then((data) => {
-        if (activeTab === "profiles") {
-          setProfiles(readProfiles(data));
-        } else {
-          setPosts(readPosts(data));
-        }
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(err instanceof Error ? err.message : "Search request failed.");
-        if (activeTab === "profiles") setProfiles([]);
-        else setPosts([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [activeTab, query]);
+  };
 
   const visiblePosts = useMemo(() => {
     const fromTime = toDateStart(from);
@@ -164,10 +123,11 @@ export function SearchPageClient() {
   const hasProfileResults = profiles.length > 0;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10">
+    <div className="mx-auto max-w-5xl bg-background px-4 py-10 text-foreground">
       <div className="mb-8">
-        <h1 className="mb-4 text-3xl font-bold">Search</h1>
+        <h1 className="mb-4 text-3xl font-bold text-foreground">Search</h1>
         <SearchBar
+          key={JSON.stringify([query, activeTab, historyRevision])}
           onSearch={submitSearch}
           initialValue={query}
           placeholder="Search posts and profiles"
@@ -176,11 +136,11 @@ export function SearchPageClient() {
       </div>
 
       <div className="mb-6 flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center justify-between gap-4">
-        <div className="flex rounded-lg border border-[var(--border)] bg-[var(--muted)] p-1">
+        <div className="flex rounded-lg border border-border bg-background p-1">
           <button
             type="button"
             onClick={() => updateParams({ tab: "posts" })}
-            className={`rounded-md px-4 py-2 text-sm font-semibold ${activeTab === "posts" ? "bg-violet-600 text-white" : "text-[var(--text-muted)] hover:text-[var(--foreground)]"}`}
+            className={`rounded-md px-4 py-2 text-sm font-semibold ${activeTab === "posts" ? "bg-[var(--color-primary)] text-[var(--color-text-on-brand)]" : "text-[var(--text-muted)] hover:text-foreground"}`}
             aria-pressed={activeTab === "posts"}
           >
             Posts
@@ -188,7 +148,7 @@ export function SearchPageClient() {
           <button
             type="button"
             onClick={() => updateParams({ tab: "profiles" })}
-            className={`rounded-md px-4 py-2 text-sm font-semibold ${activeTab === "profiles" ? "bg-violet-600 text-white" : "text-[var(--text-muted)] hover:text-[var(--foreground)]"}`}
+            className={`rounded-md px-4 py-2 text-sm font-semibold ${activeTab === "profiles" ? "bg-[var(--color-primary)] text-[var(--color-text-on-brand)]" : "text-[var(--text-muted)] hover:text-foreground"}`}
             aria-pressed={activeTab === "profiles"}
           >
             Profiles
@@ -202,7 +162,7 @@ export function SearchPageClient() {
               <select
                 value={sort}
                 onChange={(event) => updateParams({ sort: event.target.value })}
-                className="ml-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-[var(--foreground)]"
+                className="ml-2 rounded-lg border border-border bg-background px-3 py-2 text-foreground"
               >
                 <option value="relevance">Relevance</option>
                 <option value="recent">Recent</option>
@@ -215,7 +175,7 @@ export function SearchPageClient() {
                 type="date"
                 value={from}
                 onChange={(event) => updateParams({ from: event.target.value })}
-                className="ml-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-[var(--foreground)]"
+                className="ml-2 rounded-lg border border-border bg-background px-3 py-2 text-foreground"
               />
             </label>
             <label className="text-sm text-[var(--text-muted)]">
@@ -224,7 +184,7 @@ export function SearchPageClient() {
                 type="date"
                 value={to}
                 onChange={(event) => updateParams({ to: event.target.value })}
-                className="ml-2 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 py-2 text-[var(--foreground)]"
+                className="ml-2 rounded-lg border border-border bg-background px-3 py-2 text-foreground"
               />
             </label>
           </div>
@@ -233,7 +193,7 @@ export function SearchPageClient() {
 
       {error && (
         <div
-          className="mb-6 rounded-lg border border-red-500/50 bg-red-950/40 p-4 text-red-200"
+          className="mb-6 rounded-lg border border-[var(--color-error)] bg-[color-mix(in_srgb,var(--color-error)_12%,var(--background))] p-4 text-[var(--color-error)]"
           role="alert"
         >
           {error}
@@ -241,7 +201,7 @@ export function SearchPageClient() {
       )}
 
       {!hasQuery && (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)] p-8 text-center text-[var(--text-muted)]">
+        <div className="rounded-lg border border-border bg-background p-8 text-center text-[var(--text-muted)]">
           Enter a search term to find posts and profiles.
         </div>
       )}
@@ -254,7 +214,7 @@ export function SearchPageClient() {
             hasPostResults &&
             visiblePosts.map((post) => <PostCard key={post.id} post={post} query={query} />)}
           {!loading && !error && !hasPostResults && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)] p-8 text-center text-[var(--text-muted)]">
+            <div className="rounded-lg border border-border bg-background p-8 text-center text-[var(--text-muted)]">
               No posts found for &quot;{query}&quot;.
             </div>
           )}
@@ -264,7 +224,7 @@ export function SearchPageClient() {
       {hasQuery && activeTab === "profiles" && (
         <div className="space-y-4" aria-live="polite">
           {loading && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)] p-8 text-center text-[var(--text-muted)]">
+            <div className="rounded-lg border border-border bg-background p-8 text-center text-[var(--text-muted)]">
               Loading profiles...
             </div>
           )}

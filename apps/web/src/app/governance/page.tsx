@@ -1,35 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useWalletContext } from "@/components/WalletProvider";
 import { LinkoraClient, GovParameter, GovProposal, GovStatus } from "linkora-sdk";
+import { Address, nativeToScVal } from "@stellar/stellar-sdk";
+import { EmptyStateIllustration } from "@/components/ui/EmptyStateIllustration";
+import { buildSignAndSubmit } from "@/lib/tx";
 
 const RPC_URL = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
 const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID ?? "";
+const NETWORK_PASSPHRASE =
+  process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE ?? "Test SDF Network ; September 2015";
 
 type ProposalWithQuorum = GovProposal & { effectiveQuorum: number };
 const GOVERNANCE_PARAMETERS = Object.values(GovParameter) as GovParameter[];
 const PAGE_SIZE = 10;
+const POLL_INTERVAL_MS = 30_000;
 
-// ── Shared Client Instance ───────────────────────────────────────────────────
-// Hoist a single LinkoraClient to module scope so all handlers reuse one client
-// and one underlying rpc.Server connection, avoiding per-action overhead.
-const client = new LinkoraClient({ rpcUrl: RPC_URL, contractId: CONTRACT_ID });
-
-// ── Shared Client Instance ───────────────────────────────────────────────────
-// Hoist a single LinkoraClient to module scope so all handlers reuse one client
-// and one underlying rpc.Server connection, avoiding per-action overhead.
-const client = new LinkoraClient({ rpcUrl: RPC_URL, contractId: CONTRACT_ID });
-
-// ── Shared Client Instance ───────────────────────────────────────────────────
-// Hoist a single LinkoraClient to module scope so all handlers reuse one client
-// and one underlying rpc.Server connection, avoiding per-action overhead.
-const client = new LinkoraClient({ rpcUrl: RPC_URL, contractId: CONTRACT_ID });
-
-// ── Shared Client Instance ───────────────────────────────────────────────────
-// Hoist a single LinkoraClient to module scope so all handlers reuse one client
-// and one underlying rpc.Server connection, avoiding per-action overhead.
-const client = new LinkoraClient({ rpcUrl: RPC_URL, contractId: CONTRACT_ID });
+const ALLOW_LOCAL_HTTP =
+  RPC_URL.startsWith("http://localhost:") || RPC_URL.startsWith("http://127.0.0.1:");
+const client = new LinkoraClient({
+  rpcUrl: RPC_URL,
+  contractId: CONTRACT_ID,
+  allowHttp: ALLOW_LOCAL_HTTP,
+});
 
 export default function GovernancePage() {
   const { address, connected } = useWalletContext();
@@ -46,18 +41,22 @@ export default function GovernancePage() {
   const [formParam, setFormParam] = useState<GovParameter>(GovParameter.FeeBps);
   const [formValue, setFormValue] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isVoting, setIsVoting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const fetchProposals = async (targetPage: number = 1) => {
-    if (!CONTRACT_ID) return;
-    setLoading(true);
+  const loadedPage = useRef(1);
+  const requestInProgress = useRef(false);
+
+  const fetchProposals = useCallback(async (targetPage = 1, refresh = false) => {
+    if (!CONTRACT_ID || requestInProgress.current) return;
+    requestInProgress.current = true;
+    if (!refresh) setLoading(true);
     setFetchError(null);
     try {
       const fetched: ProposalWithQuorum[] = [];
-      // Bounded page scan: fetch at most PAGE_SIZE proposals per request instead
-      // of scanning forever with while(true). "End of list" is detected by an id
-      // lookup failure, but only ever advances one page at a time.
-      const startId = (targetPage - 1) * PAGE_SIZE + 1;
-      const endId = startId + PAGE_SIZE - 1;
+      // Refresh the loaded pages so status changes also reach the history tab.
+      const startId = refresh ? 1 : (targetPage - 1) * PAGE_SIZE + 1;
+      const endId = targetPage * PAGE_SIZE;
       let foundAny = false;
       for (let n = startId; n <= endId; n++) {
         const id = BigInt(n);
@@ -72,7 +71,7 @@ export default function GovernancePage() {
         }
       }
       setProposals((prev) => {
-        const combined = targetPage === 1 ? fetched : [...prev, ...fetched];
+        const combined = refresh || targetPage === 1 ? fetched : [...prev, ...fetched];
         const seen = new Set<string>();
         return combined.filter((p) => {
           const key = (p as { id?: { toString?: () => string } }).id?.toString?.() ?? "";
@@ -81,33 +80,96 @@ export default function GovernancePage() {
           return true;
         });
       });
-      const reachedEnd = fetched.length < PAGE_SIZE;
+      const reachedEnd = fetched.length < endId - startId + 1;
       setHasMore(foundAny && !reachedEnd);
-      setPage(targetPage);
+      loadedPage.current = refresh
+        ? Math.max(1, Math.ceil(fetched.length / PAGE_SIZE))
+        : targetPage;
+      setPage(loadedPage.current);
     } catch (e) {
       // A transient RPC failure should not wipe the already-loaded list. Surface
       // it so the boundary can render feedback while keeping existing proposals.
       setFetchError(e instanceof Error ? e.message : "Failed to fetch proposals");
     } finally {
+      requestInProgress.current = false;
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchProposals(1);
-  }, []);
+    if (!CONTRACT_ID) return;
+    let interval: number | undefined;
+
+    function stopPolling() {
+      window.clearInterval(interval);
+      interval = undefined;
+    }
+
+    function refresh() {
+      if (!document.hidden) void fetchProposals(loadedPage.current, true);
+    }
+
+    function syncPolling() {
+      if (document.hidden) {
+        stopPolling();
+      } else if (interval === undefined) {
+        refresh();
+        interval = window.setInterval(refresh, POLL_INTERVAL_MS);
+      }
+    }
+
+    // Visibility handles tab switches. Focus can also return to a visible window.
+    function handleFocus() {
+      if (!document.hidden && interval === undefined) syncPolling();
+    }
+
+    function handleBlur() {
+      stopPolling();
+    }
+
+    syncPolling();
+    document.addEventListener("visibilitychange", syncPolling);
+    window.addEventListener("focus", handleFocus);
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      stopPolling();
+      document.removeEventListener("visibilitychange", syncPolling);
+      window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("blur", handleBlur);
+    };
+  }, [fetchProposals]);
 
   const handlePropose = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!address || !CONTRACT_ID) return;
+    if (!/^\d+$/.test(formValue)) {
+      setActionError("Enter a non-negative whole number for the proposal value.");
+      return;
+    }
     setIsSubmitting(true);
+    setActionError(null);
     try {
-      await client.govPropose(address, formParam, BigInt(formValue), null);
+      await buildSignAndSubmit(
+        "gov_propose",
+        [
+          Address.fromString(address).toScVal(),
+          nativeToScVal(formParam),
+          nativeToScVal(BigInt(formValue), { type: "u64" }),
+          nativeToScVal(null),
+        ],
+        address,
+        {
+          contractId: CONTRACT_ID,
+          rpcUrl: RPC_URL,
+          networkPassphrase: NETWORK_PASSPHRASE,
+          allowHttp: ALLOW_LOCAL_HTTP,
+        }
+      );
       setFormValue("");
       await fetchProposals();
     } catch (error) {
       console.error("Failed to propose", error);
-      alert("Failed to create proposal");
+      setActionError(error instanceof Error ? error.message : "Failed to create proposal.");
     } finally {
       setIsSubmitting(false);
     }
@@ -115,12 +177,30 @@ export default function GovernancePage() {
 
   const handleVote = async (proposalId: bigint, support: boolean) => {
     if (!address || !CONTRACT_ID) return;
+    setIsVoting(true);
+    setActionError(null);
     try {
-      await client.govVote(address, proposalId, support);
+      await buildSignAndSubmit(
+        "gov_vote",
+        [
+          Address.fromString(address).toScVal(),
+          nativeToScVal(proposalId, { type: "u64" }),
+          nativeToScVal(support),
+        ],
+        address,
+        {
+          contractId: CONTRACT_ID,
+          rpcUrl: RPC_URL,
+          networkPassphrase: NETWORK_PASSPHRASE,
+          allowHttp: ALLOW_LOCAL_HTTP,
+        }
+      );
       await fetchProposals();
     } catch (error) {
       console.error("Failed to vote", error);
-      alert("Failed to vote");
+      setActionError(error instanceof Error ? error.message : "Failed to vote.");
+    } finally {
+      setIsVoting(false);
     }
   };
 
@@ -177,9 +257,11 @@ export default function GovernancePage() {
           ) : activeTab === "History" ? (
             <div className="space-y-4">
               {executedProposals.length === 0 ? (
-                <div className="py-8 text-center text-[var(--text-muted)] border border-[var(--border)] rounded-xl bg-[var(--muted)]/20">
-                  No parameter change history.
-                </div>
+                <EmptyStateIllustration
+                  variant="governance"
+                  title="No parameter change history"
+                  description="Executed governance proposals will appear here once the community has voted and applied protocol changes."
+                />
               ) : (
                 executedProposals.map((p) => (
                   <div
@@ -202,9 +284,11 @@ export default function GovernancePage() {
           ) : (
             <div className="space-y-4">
               {displayedProposals.length === 0 ? (
-                <div className="py-8 text-center text-[var(--text-muted)] border border-[var(--border)] rounded-xl bg-[var(--muted)]/20">
-                  No {activeTab.toLowerCase()} proposals.
-                </div>
+                <EmptyStateIllustration
+                  variant="governance"
+                  title={`No ${activeTab.toLowerCase()} proposals`}
+                  description="New governance proposals from the community will appear here. Connect your wallet to create one."
+                />
               ) : (
                 displayedProposals.map((p) => (
                   <div
@@ -214,7 +298,12 @@ export default function GovernancePage() {
                     <div className="flex justify-between items-start mb-4">
                       <div>
                         <h3 className="text-lg font-bold text-[var(--foreground)]">
-                          Proposal #{p.id.toString()}: Update {p.parameter}
+                          <Link
+                            href={`/governance/${p.id.toString()}`}
+                            className="hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                          >
+                            Proposal #{p.id.toString()}: Update {p.parameter}
+                          </Link>
                         </h3>
                         <p className="text-sm text-[var(--text-muted)] font-mono mt-1">
                           Proposer: {p.proposer.slice(0, 6)}…{p.proposer.slice(-4)}
@@ -254,12 +343,14 @@ export default function GovernancePage() {
                         <div className="flex flex-wrap gap-2">
                           <button
                             onClick={() => handleVote(p.id, true)}
+                            disabled={isVoting}
                             className="flex-1 sm:flex-none px-4 py-2 bg-green-600/20 text-green-500 hover:bg-green-600/30 border border-green-600/50 rounded-lg transition-colors text-sm font-medium"
                           >
                             Vote For
                           </button>
                           <button
                             onClick={() => handleVote(p.id, false)}
+                            disabled={isVoting}
                             className="flex-1 sm:flex-none px-4 py-2 bg-red-600/20 text-red-500 hover:bg-red-600/30 border border-red-600/50 rounded-lg transition-colors text-sm font-medium"
                           >
                             Vote Against
@@ -315,10 +406,14 @@ export default function GovernancePage() {
             ) : (
               <form onSubmit={handlePropose} className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="proposal-parameter"
+                    className="block text-sm font-medium text-[var(--text-muted)] mb-1"
+                  >
                     Parameter
                   </label>
                   <select
+                    id="proposal-parameter"
                     value={formParam}
                     onChange={(e) => setFormParam(e.target.value as GovParameter)}
                     className="w-full bg-[var(--muted)] border border-[var(--border)] rounded-lg px-3 py-2 text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-violet-500/50"
@@ -332,12 +427,18 @@ export default function GovernancePage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
+                  <label
+                    htmlFor="proposal-new-value"
+                    className="block text-sm font-medium text-[var(--text-muted)] mb-1"
+                  >
                     New Value (Integer)
                   </label>
                   <input
+                    id="proposal-new-value"
                     type="number"
                     required
+                    min="0"
+                    step="1"
                     value={formValue}
                     onChange={(e) => setFormValue(e.target.value)}
                     className="w-full bg-[var(--muted)] border border-[var(--border)] rounded-lg px-3 py-2 text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-violet-500/50"
@@ -353,6 +454,11 @@ export default function GovernancePage() {
                   {isSubmitting ? "Proposing..." : "Submit Proposal"}
                 </button>
               </form>
+            )}
+            {actionError && (
+              <p role="alert" className="mt-3 text-sm text-red-400">
+                {actionError}
+              </p>
             )}
           </div>
         </div>

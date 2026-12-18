@@ -1,9 +1,33 @@
 # Indexer database migrations
 
 SQL migrations for the indexer's PostgreSQL schema. Files apply in filename
-order (`001_…` → `013_…`). They are validated on every PR by the
+order (`001_…` → `020_…`). They are validated on every PR by the
 [Migration Tests](../../../.github/workflows/migrations.yml) workflow — see
 [Running the tests](#running-the-tests).
+
+## Migration numbering
+
+Migration files are named `NNN_<description>.sql` where `NNN` is a
+**zero-padded three-digit integer** that determines the application order.
+Numbers must be strictly increasing; gaps are allowed but discouraged because
+they cause confusion when multiple contributors prepare migrations in parallel.
+
+**Current migration range:** `001` – `020`
+
+**Next available number:** `021`
+
+When two branches both add a migration and their numbers conflict, the later
+branch must renumber. Always check the highest existing number in
+`services/indexer/migrations/` before picking your number.
+
+Multiple files may share the same numeric prefix only when they are
+intentionally applied as a group (e.g. the three `009_` files that add
+governance, post scores, and full-text search were deployed together).
+Prefer unique prefixes for new work to make the ordering unambiguous.
+
+Migration `020_profile_username_lookup.sql` adds a functional index used by
+case-insensitive exact username resolution. Check the migration directory for
+the current highest number before adding the next migration.
 
 ## Design rules
 
