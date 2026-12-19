@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { TipRecipient } from "@/components/TipRecipient";
 import Link from "next/link";
 import { useWallet } from "@/hooks/useWallet";
 import { PostCard, PostCardSkeleton, type Post } from "@/components/PostCard";
@@ -797,7 +798,7 @@ export default function FeedPage() {
         {/* Tipping Dialog Modal */}
         {tippingPost && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--muted)] p-4 md:p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div role="dialog" aria-modal="true" aria-label="Tip Creator" className="max-h-full overflow-y-auto w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--muted)] p-4 md:p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
               <header className="flex items-center justify-between mb-4">
                 <h2 className="text-xl font-bold">Tip Creator</h2>
                 <button
@@ -810,6 +811,13 @@ export default function FeedPage() {
               </header>
 
               <form onSubmit={handleTipSubmit} className="space-y-4" noValidate>
+                <TipRecipient
+                  key={tippingPost.author}
+                  address={tippingPost.author}
+                  name={tippingPost.username}
+                  avatarUrl={tippingPost.avatarUrl}
+                  postId={tippingPost.id}
+                />
                 <div>
                   <label className="block text-sm font-medium mb-1.5" htmlFor="tip-token">
                     Token Address <span className="text-red-500">*</span>

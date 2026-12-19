@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { TipRecipient } from "./TipRecipient";
 import { useTip } from "@/hooks/useTip";
 import { FeeTooltip } from "@/components/ui/FeeTooltip";
 
 interface TipModalProps {
   postId: number;
   authorName: string;
+  authorAddress: string;
+  avatarUrl?: string;
   onClose: () => void;
 }
 
@@ -27,7 +30,7 @@ const SUPPORTED_TOKENS = [
   },
 ];
 
-export function TipModal({ postId, authorName, onClose }: TipModalProps) {
+export function TipModal({ postId, authorName, authorAddress, avatarUrl, onClose }: TipModalProps) {
   const [amount, setAmount] = useState("");
   const [tokenIndex, setTokenIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState("");
@@ -111,8 +114,12 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
           ) : (
             <form onSubmit={handleConfirm} style={styles.form}>
               <div style={styles.recipientBadge}>
-                Tipping <strong style={styles.recipientName}>@{authorName}</strong> for Post #
-                {postId}
+                <TipRecipient
+                  address={authorAddress}
+                  name={authorName}
+                  avatarUrl={avatarUrl}
+                  postId={postId}
+                />
               </div>
 
               {/* Token Selection */}
@@ -240,7 +247,8 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: "460px",
     boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)",
-    overflow: "hidden",
+    maxHeight: "100%",
+    overflowY: "auto",
     display: "flex",
     flexDirection: "column",
   },
