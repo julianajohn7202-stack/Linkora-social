@@ -11,7 +11,8 @@ export class Counter {
 
   constructor(
     readonly name: string,
-    readonly help: string
+    readonly help: string,
+    private readonly reason?: "queue_full" | "drop_threshold"
   ) {}
 
   inc(amount = 1): void {
@@ -33,7 +34,7 @@ export class Counter {
     return [
       `# HELP ${this.name} ${this.help}`,
       `# TYPE ${this.name} counter`,
-      `${this.name} ${this.value}`,
+      `${this.name}${this.reason ? `{reason="${this.reason}"}` : ""} ${this.value}`,
       "",
     ].join("\n");
   }
@@ -82,6 +83,17 @@ export const cacheHitRate = new Gauge(
   "Fraction of query cache requests served from cache"
 );
 
+export const wsDroppedFrames = new Counter(
+  "ws_dropped_frames_total",
+  "Outbound frames evicted from a full WebSocket queue",
+  "queue_full"
+);
+export const wsDisconnects = new Counter(
+  "ws_disconnects_total",
+  "WebSocket connections closed after exceeding the drop limit",
+  "drop_threshold"
+);
+
 export function metricsText(): string {
   return [
     serializationRetriesTotal.toPrometheus(),
@@ -89,5 +101,7 @@ export function metricsText(): string {
     cacheHitsTotal.toPrometheus(),
     cacheMissesTotal.toPrometheus(),
     cacheHitRate.toPrometheus(),
+    wsDroppedFrames.toPrometheus(),
+    wsDisconnects.toPrometheus(),
   ].join("");
 }
