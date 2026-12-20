@@ -98,7 +98,6 @@ function RootNavigator() {
         <Stack.Screen name="connect" options={{ title: "Connect Wallet" }} />
         <Stack.Screen name="post/[id]" options={{ title: "Post" }} />
         <Stack.Screen name="mini-app/[id]" options={{ title: "Mini App" }} />
-        <Stack.Screen name="mini-app/create-post" options={{ title: "Create Post" }} />
         <Stack.Screen name="profile/[address]" options={{ title: "Profile" }} />
         <Stack.Screen name="creator/dashboard" options={{ title: "Creator Dashboard" }} />
         <Stack.Screen name="pool/[id]" options={{ title: "Pool" }} />
@@ -107,6 +106,7 @@ function RootNavigator() {
         <Stack.Screen name="governance/index" options={{ title: "Governance" }} />
         <Stack.Screen name="governance/[id]" options={{ title: "Proposal" }} />
         <Stack.Screen name="search/index" options={{ title: "Search" }} />
+        <Stack.Screen name="notifications/index" options={{ title: "Notifications" }} />
       </Stack>
     </>
   );
