@@ -169,7 +169,13 @@ export async function dispatch(
   }
 
   const preferences = await getUserPreferences(userAddress);
-  const channels = await getEnabledChannels(userAddress);
+  const type = payload.type ? preferences.types?.[payload.type] : undefined;
+  const channels = getEnabledChannels(preferences).filter(channel => {
+    if (!type) return true;
+    if (channel === "push") return type.push_enabled;
+    if (channel === "email") return type.email_enabled;
+    return type.inapp_enabled;
+  });
 
   const rawResults = await Promise.all(
     channels.map((channel) =>
