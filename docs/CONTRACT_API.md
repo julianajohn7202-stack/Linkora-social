@@ -243,7 +243,8 @@ against another.
 The canonical implementation lives in `packages/types/src/auth.ts` (`buildAuthMessage`,
 `canonicalizeAuthPath`) and is shared by the verifier and the first-party clients. External
 integrators should implement the format below directly — see the
-[migration guide](./MIGRATION_AUTH_V1.md) for a self-contained reference implementation.
+[migration guide](./MIGRATION_AUTH_V1.md) for a self-contained reference implementation
+and the [caller, signer and affected profile glossary](./MIGRATION_AUTH_V1.md#who-authorizes-the-request).
 
 ### Why the `v1:` prefix
 
