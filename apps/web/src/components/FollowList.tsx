@@ -230,7 +230,7 @@ export function FollowList({ address, type }: FollowListProps) {
                     : ""
               }`}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
+                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                   window.location.href = `/profile/${user.address}`;
                 }
               }}
@@ -258,16 +258,20 @@ export function FollowList({ address, type }: FollowListProps) {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleToggleFollow(user);
+                      if (!isPending) handleToggleFollow(user);
                     }}
-                    disabled={isPending}
-                    className={`flex h-[36px] w-full flex-shrink-0 items-center justify-center rounded-lg px-4 py-1.5 text-sm font-semibold transition-all sm:w-auto ${
+                    aria-disabled={isPending}
+                    className={`flex h-[36px] flex-shrink-0 items-center justify-center rounded-lg px-4 py-1.5 text-sm font-semibold transition-all ${
                       isFollowing
                         ? "border border-gray-200 bg-gray-100 text-gray-700 hover:bg-gray-250"
                         : "bg-indigo-600 text-white hover:bg-indigo-700"
                     } ${isPending ? "cursor-not-allowed opacity-55" : "cursor-pointer"}`}
                     aria-label={
-                      isFollowing ? `Unfollow ${user.username}` : `Follow ${user.username}`
+                      isPending
+                        ? `Updating @${user.username}`
+                        : isFollowing
+                          ? `Following @${user.username}, activate to unfollow`
+                          : `Follow @${user.username}`
                     }
                   >
                     {isPending ? "Updating..." : isFollowing ? "Following" : "Follow"}
