@@ -1850,6 +1850,58 @@ fn test_report_post_uphold_with_slashing() {
 }
 
 #[test]
+fn test_post_reports_are_independent_by_reporter() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let author = Address::generate(&env);
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+    let token = setup_token(&env, &first);
+    StellarAssetClient::new(&env, &token).mint(&second, &500);
+    let creator_token = setup_token(&env, &author);
+    client.set_profile(&author, &String::from_str(&env, "author"), &creator_token);
+    let post = client.create_post(&author, &String::from_str(&env, "reported post"));
+
+    client.grant_role(&admin, &admin, &Role::Moderator);
+    let signer = Address::generate(&env);
+    let admins = vec![&env, admin.clone(), signer.clone()];
+    client.create_pool(&admin, &symbol_short!("mods"), &token, &admins, &1);
+
+    let reason_a = BytesN::from_array(&env, &[1; 32]);
+    let reason_b = BytesN::from_array(&env, &[2; 32]);
+    client.report_post(&first, &post, &token, &100, &reason_a);
+    assert_eq!(client.get_report_count(&post), 1);
+    assert!(client.get_report(&post, &second).is_none());
+    client.report_post(&second, &post, &token, &200, &reason_b);
+
+    let check = |first_status: ReportStatus| {
+        let a = client.get_report(&post, &first).unwrap();
+        assert_eq!(a.reporter, first);
+        assert_eq!(a.reason_hash, reason_a);
+        assert_eq!(a.stake_amount, 100);
+        assert_eq!(a.status, first_status);
+
+        let b = client.get_report(&post, &second).unwrap();
+        assert_eq!(b.reporter, second);
+        assert_eq!(b.reason_hash, reason_b);
+        assert_eq!(b.stake_amount, 200);
+        assert_eq!(b.status, ReportStatus::Pending);
+
+        // The count includes all filings, even after review.
+        assert_eq!(client.get_report_count(&post), 2);
+    };
+    check(ReportStatus::Pending);
+    let signers = vec![&env, signer];
+    client.review_report(&admin, &signers, &post, &first, &ReportStatus::Dismissed);
+    check(ReportStatus::Dismissed);
+}
+
+#[test]
 fn test_report_post_dismiss_slashes_reporter() {
     let env = Env::default();
     env.mock_all_auths();
