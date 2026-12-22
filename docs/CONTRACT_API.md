@@ -76,9 +76,11 @@ The tables below list every public function on `LinkoraContract` grouped by modu
 
 ### Pools
 
+See [Managing pool approvals](POOL_ADMINISTRATION.md) for signer requirements and a three-admin example.
+
 | Function                | Auth                  | Inputs                                                                           | Returns                |
 | ----------------------- | --------------------- | -------------------------------------------------------------------------------- | ---------------------- |
-| `create_pool`           | caller (first signer) | `signers: Vec<Address>`, `pool_id: Symbol`, `token: Address`, `threshold: u32`   | `()`                   |
+| `create_pool` | Admin | `admin: Address`, `pool_id: Symbol`, `token: Address`, `initial_admins: Vec<Address>`, `threshold: u32` | `()` |
 | `pool_deposit`          | caller (`depositor`)  | `depositor: Address`, `pool_id: Symbol`, `token: Address`, `amount: i128`        | `()`                   |
 | `pool_withdraw`         | Multi-sig             | `signers: Vec<Address>`, `pool_id: Symbol`, `recipient: Address`, `amount: i128` | `()`                   |
 | `get_pool`              | none                  | `pool_id: Symbol`                                                                | `Option<Pool>`         |
@@ -719,7 +721,7 @@ over the REST/WebSocket API.
 
 | Event                       | Emitted by              | Key fields                                  |
 | --------------------------- | ----------------------- | ------------------------------------------- |
-| `PoolCreatedEvent`          | `create_pool`           | `pool_id`, `token`, `admins`, `threshold`   |
+| `create_pool` | Admin | `admin: Address`, `pool_id: Symbol`, `token: Address`, `initial_admins: Vec<Address>`, `threshold: u32` | `()` |
 | `PoolDepositEvent`          | `pool_deposit`          | `pool_id`, `depositor`, `amount`            |
 | `PoolWithdrawEvent`         | `pool_withdraw`         | `pool_id`, `recipient`, `amount`            |
 | `PoolAdminAddedEvent`       | `add_pool_admin`        | `pool_id`, `new_admin`                      |
@@ -747,7 +749,7 @@ await sub.start();
 | Code | Name                  | Cause                                                        |
 | ---- | --------------------- | ------------------------------------------------------------ |
 | 112  | `PoolNotFound`        | No pool exists with the given `pool_id`                      |
-| 113  | `PoolExists`          | `create_pool` called with a `pool_id` that is already in use |
+| `create_pool` | Admin | `admin: Address`, `pool_id: Symbol`, `token: Address`, `initial_admins: Vec<Address>`, `threshold: u32` | `()` |
 | 114  | `InvalidThreshold`    | `threshold` is 0 or exceeds the number of admins             |
 | 115  | `InsufficientSigners` | `signers.len() < pool.threshold`                             |
 | 116  | `UnauthorizedSigner`  | A signer address is not in `pool.admins`                     |
