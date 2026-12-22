@@ -176,13 +176,30 @@ class Database {
   }
 
   async deleteExpiredMessages(ttlDays: number): Promise<number> {
-    const query = `
-      DELETE FROM dm_messages
-      WHERE created_at < NOW() - $1::integer * INTERVAL '1 day'
-    `;
-
-    const result = await this.pool.query(query, [ttlDays]);
-    return result.rowCount || 0;
+    // Preserve PostgreSQL microseconds across batches, even for rows at the boundary.
+    const { rows } = await this.pool.query<{ cutoff: string }>(
+      "SELECT (NOW() - $1::integer * INTERVAL '1 day')::text AS cutoff",
+      [ttlDays]
+    );
+    const batchSize = 500;
+    let total = 0;
+    while (true) {
+      const result = await this.pool.query(
+        `WITH expired AS (
+           SELECT id FROM dm_messages
+           WHERE created_at < $1::timestamptz
+           ORDER BY created_at, id
+           LIMIT $2 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM dm_messages AS messages
+         USING expired WHERE messages.id = expired.id`,
+        [rows[0].cutoff, batchSize]
+      );
+      const deleted = result.rowCount ?? 0;
+      total += deleted;
+      if (deleted < batchSize) return total;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
   }
 
   /**
