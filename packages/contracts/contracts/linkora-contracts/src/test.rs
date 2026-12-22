@@ -6623,6 +6623,40 @@ fn test_like_post_bidirectional_block_liker_blocks_author() {
 // ── Issue #878: Ed25519 signature verification in update_credential_root ────
 
 #[test]
+fn test_credential_root_handover() {
+    let env = Env::default();
+    env.ledger().with_mut(|l| l.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let user = Address::generate(&env);
+    let first = credential_authority_signing_key(1);
+    let second = credential_authority_signing_key(2);
+    let original = BytesN::from_array(&env, &[11; 32]);
+    let replacement = BytesN::from_array(&env, &[22; 32]);
+    let rejected = BytesN::from_array(&env, &[33; 32]);
+
+    assert_eq!(client.get_credential_root(&user), None);
+    client.set_credential_authority(&admin, &credential_authority_pubkey(&env, &first));
+    assert_eq!(client.get_credential_root(&user), None);
+    let signature = sign_credential_root(&env, &first, &original);
+    client.update_credential_root(&user, &original, &signature);
+    assert_eq!(client.get_credential_root(&user), Some(original.clone()));
+
+    env.ledger().with_mut(|l| l.sequence_number = 101);
+    client.set_credential_authority(&admin, &credential_authority_pubkey(&env, &second));
+    assert_eq!(client.get_credential_root(&user), Some(original));
+    let signature = sign_credential_root(&env, &second, &replacement);
+    client.update_credential_root(&user, &replacement, &signature);
+    assert_eq!(client.get_credential_root(&user), Some(replacement.clone()));
+
+    let retired_signature = sign_credential_root(&env, &first, &rejected);
+    assert!(client
+        .try_update_credential_root(&user, &rejected, &retired_signature)
+        .is_err());
+    assert_eq!(client.get_credential_root(&user), Some(replacement));
+}
+
+#[test]
 fn test_set_credential_authority_by_admin_succeeds() {
     let env = Env::default();
     env.mock_all_auths();
