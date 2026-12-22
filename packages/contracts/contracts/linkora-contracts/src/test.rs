@@ -65,7 +65,10 @@ fn test_reputation_decay_preserves_partial_windows_across_calls() {
         })
     };
 
-    assert_eq!(client.update_reputation_score(&admin, &user, &10_000), 10_000);
+    assert_eq!(
+        client.update_reputation_score(&admin, &user, &10_000),
+        10_000
+    );
     assert_eq!(cursor(), Some(START));
 
     for (elapsed, score, consumed) in [
