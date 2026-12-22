@@ -5278,9 +5278,18 @@ fn test_follow_graph_overlap_and_replay() {
 
     env.as_contract(&client.address, || {
         let storage = env.storage().persistent();
-        storage.set(&StorageKey::Following(alice.clone()), &vec![&env, bob.clone()]);
-        storage.set(&StorageKey::Followers(bob.clone()), &vec![&env, alice.clone()]);
-        storage.set(&StorageKey::Following(carol.clone()), &vec![&env, bob.clone()]);
+        storage.set(
+            &StorageKey::Following(alice.clone()),
+            &vec![&env, bob.clone()],
+        );
+        storage.set(
+            &StorageKey::Followers(bob.clone()),
+            &vec![&env, alice.clone()],
+        );
+        storage.set(
+            &StorageKey::Following(carol.clone()),
+            &vec![&env, bob.clone()],
+        );
     });
 
     // Public pagination reads only the new indexes.
@@ -5294,7 +5303,10 @@ fn test_follow_graph_overlap_and_replay() {
     let follows_bob = vec![&env, bob.clone()];
     client.migrate_follow_graph(&admin, &first);
     assert_eq!(client.get_following(&alice, &0, &50), follows_bob);
-    assert_eq!(client.get_followers(&bob, &0, &50), vec![&env, alice.clone()]);
+    assert_eq!(
+        client.get_followers(&bob, &0, &50),
+        vec![&env, alice.clone()]
+    );
     assert!(client.get_following(&carol, &0, &50).is_empty());
 
     for batch in [&second, &first] {
