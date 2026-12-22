@@ -33,6 +33,38 @@ fn upload_upgrade_wasm(env: &Env) -> BytesN<32> {
 }
 
 #[test]
+fn test_reputation_overflow_rollback() {
+    let env = Env::default();
+    env.ledger().with_mut(|l| l.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let user = Address::generate(&env);
+    let decay_cursor = || {
+        env.as_contract(&client.address, || {
+            env.storage()
+                .persistent()
+                .get::<_, u32>(&StorageKey::ReputationDecayLedger(user.clone()))
+        })
+    };
+
+    assert_eq!(client.update_reputation_score(&admin, &user, &10), 10);
+    assert_eq!(client.update_reputation_score(&admin, &user, &-11), 0);
+    assert_eq!(client.get_reputation_score(&user), 0);
+    let score = client.update_reputation_score(&admin, &user, &i64::MAX);
+    assert_eq!(score, i64::MAX);
+    assert_eq!(client.get_reputation_score(&user), score);
+    let cursor = decay_cursor();
+    assert_eq!(cursor, Some(100));
+
+    env.ledger().with_mut(|l| l.sequence_number = 101);
+    assert!(client
+        .try_update_reputation_score(&admin, &user, &1)
+        .is_err());
+    assert_eq!(client.get_reputation_score(&user), score);
+    assert_eq!(decay_cursor(), cursor);
+}
+
+#[test]
 fn test_reputation_score_clamps_at_zero_and_decays_per_window() {
     let env = Env::default();
     env.mock_all_auths();
