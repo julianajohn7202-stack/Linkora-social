@@ -49,6 +49,41 @@ fn test_reputation_score_clamps_at_zero_and_decays_per_window() {
 }
 
 #[test]
+fn test_reputation_decay_preserves_partial_windows_across_calls() {
+    const START: u32 = 100;
+    const WINDOW: u32 = 17_280;
+
+    let env = Env::default();
+    env.ledger().with_mut(|l| l.sequence_number = START);
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let user = Address::generate(&env);
+    let key = StorageKey::ReputationDecayLedger(user.clone());
+    let cursor = || {
+        env.as_contract(&client.address, || {
+            env.storage().persistent().get::<_, u32>(&key)
+        })
+    };
+
+    assert_eq!(client.update_reputation_score(&admin, &user, &10_000), 10_000);
+    assert_eq!(cursor(), Some(START));
+
+    for (elapsed, score, consumed) in [
+        (WINDOW - 1, 10_000, 0),
+        (WINDOW + WINDOW / 2, 9_500, WINDOW),
+        (2 * WINDOW, 9_025, 2 * WINDOW),
+    ] {
+        env.ledger()
+            .with_mut(|l| l.sequence_number = START + elapsed);
+        for _ in 0..2 {
+            assert_eq!(client.apply_reputation_decay(&admin, &user), score);
+            assert_eq!(client.get_reputation_score(&user), score);
+            assert_eq!(cursor(), Some(START + consumed));
+        }
+    }
+}
+
+#[test]
 #[should_panic]
 fn test_reputation_score_overflow_is_rejected() {
     let env = Env::default();
