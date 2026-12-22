@@ -1,3 +1,4 @@
+import type { QueryCache } from "../cache";
 import express, { Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { Pool as PgPool } from "pg";
@@ -88,7 +89,8 @@ export function createApp(
   healthMonitor?: HealthMonitor,
   shutdownState?: { active: boolean },
   mediaUpload?: MediaUploadConfig,
-  webhookDispatcher?: WebhookDispatcher
+  webhookDispatcher?: WebhookDispatcher,
+  queryCache?: QueryCache
 ): express.Application {
   const app = express();
   app.use(helmet());

@@ -1,3 +1,4 @@
+import { RedisQueryCache } from "./cache";
 /**
  * Linkora Indexer — entry point.
  *
@@ -321,13 +322,15 @@ const healthMonitor = new HealthMonitor(pgPool, STELLAR_RPC_URL);
 const abortController = new AbortController();
 const shutdownFlag = { active: false };
 
+const queryCache = new RedisQueryCache(cfg.redisUrl);
 const apiApp = createApp(
   new PostgresDatabase(pgPool),
   pgPool,
   healthMonitor,
   shutdownFlag,
   undefined,
-  webhookDispatcher
+  webhookDispatcher,
+  queryCache
 );
 const httpServer = http.createServer(apiApp);
 
@@ -353,10 +356,12 @@ const gracefulShutdown = new GracefulShutdown({
   scoreRefreshStop: () => scoreRefreshService.stop(),
   detachNotificationDispatcher,
   stopWebhookDispatcher: () => webhookDispatcher.stop(),
+  closeQueryCache: () => queryCache.close(),
   shutdownTimeoutMs: cfg.shutdownTimeoutMs,
   onSignal: (signal) => {
     logger.info({ signal }, "Graceful shutdown initiated");
     healthMonitor.markShuttingDown();
+    detachQueryCacheInvalidation();
     clearInterval(poolStatsTimer);
     rawEventsRetentionManager.stop();
   },
