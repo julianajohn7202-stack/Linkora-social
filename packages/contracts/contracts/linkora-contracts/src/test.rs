@@ -5264,6 +5264,54 @@ fn test_dm_key_storage_uses_typed_key() {
 }
 
 #[test]
+fn test_follow_graph_overlap_and_replay() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let carol = Address::generate(&env);
+
+    env.as_contract(&client.address, || {
+        let storage = env.storage().persistent();
+        storage.set(&StorageKey::Following(alice.clone()), &vec![&env, bob.clone()]);
+        storage.set(&StorageKey::Followers(bob.clone()), &vec![&env, alice.clone()]);
+        storage.set(&StorageKey::Following(carol.clone()), &vec![&env, bob.clone()]);
+    });
+
+    // Public pagination reads only the new indexes.
+    for user in [&alice, &bob, &carol] {
+        assert!(client.get_following(user, &0, &50).is_empty());
+        assert!(client.get_followers(user, &0, &50).is_empty());
+    }
+
+    let first = vec![&env, alice.clone(), bob.clone()];
+    let second = vec![&env, bob.clone(), carol.clone()];
+    let follows_bob = vec![&env, bob.clone()];
+    client.migrate_follow_graph(&admin, &first);
+    assert_eq!(client.get_following(&alice, &0, &50), follows_bob);
+    assert_eq!(client.get_followers(&bob, &0, &50), vec![&env, alice.clone()]);
+    assert!(client.get_following(&carol, &0, &50).is_empty());
+
+    for batch in [&second, &first] {
+        client.migrate_follow_graph(&admin, batch);
+        assert_eq!(client.get_following(&alice, &0, &50), follows_bob);
+        assert_eq!(client.get_following(&carol, &0, &50), follows_bob);
+        let followers = client.get_followers(&bob, &0, &50);
+        assert_eq!(followers.len(), 2);
+        assert!(followers.iter().any(|user| user == alice));
+        assert!(followers.iter().any(|user| user == carol));
+        assert!(client.get_following(&bob, &0, &50).is_empty());
+        assert!(client.get_followers(&alice, &0, &50).is_empty());
+        assert!(client.get_followers(&carol, &0, &50).is_empty());
+    }
+}
+
+#[test]
 fn test_migrate_follow_graph_chunk_safe() {
     // Migration can be split across multiple calls.
     let env = Env::default();
