@@ -721,7 +721,7 @@ over the REST/WebSocket API.
 
 | Event                       | Emitted by              | Key fields                                  |
 | --------------------------- | ----------------------- | ------------------------------------------- |
-| `create_pool` | Admin | `admin: Address`, `pool_id: Symbol`, `token: Address`, `initial_admins: Vec<Address>`, `threshold: u32` | `()` |
+| `PoolCreatedEvent`          | `create_pool`           | `pool_id`, `token`, `admins`, `threshold`   |
 | `PoolDepositEvent`          | `pool_deposit`          | `pool_id`, `depositor`, `amount`            |
 | `PoolWithdrawEvent`         | `pool_withdraw`         | `pool_id`, `recipient`, `amount`            |
 | `PoolAdminAddedEvent`       | `add_pool_admin`        | `pool_id`, `new_admin`                      |
@@ -749,7 +749,7 @@ await sub.start();
 | Code | Name                  | Cause                                                        |
 | ---- | --------------------- | ------------------------------------------------------------ |
 | 112  | `PoolNotFound`        | No pool exists with the given `pool_id`                      |
-| `create_pool` | Admin | `admin: Address`, `pool_id: Symbol`, `token: Address`, `initial_admins: Vec<Address>`, `threshold: u32` | `()` |
+| 113  | `PoolExists`          | `create_pool` called with a `pool_id` that is already in use |
 | 114  | `InvalidThreshold`    | `threshold` is 0 or exceeds the number of admins             |
 | 115  | `InsufficientSigners` | `signers.len() < pool.threshold`                             |
 | 116  | `UnauthorizedSigner`  | A signer address is not in `pool.admins`                     |
