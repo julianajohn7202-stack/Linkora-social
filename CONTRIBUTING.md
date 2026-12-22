@@ -38,6 +38,8 @@ dependencies, and builds the contracts.
 
 ## Development Setup
 
+See the [Make target guide](docs/make-targets.md) for prerequisites, dry runs and side effects.
+
 ```bash
 # 1. Fork and clone
 git clone https://github.com/<your-handle>/Linkora-social.git
