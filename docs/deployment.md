@@ -148,6 +148,8 @@ deployment then reports `rateLimiter: { store: "memory", shared: false }` on
 
 ## 3. Database Migration Steps
 
+See [Reading migration summaries](migration-summary.md) for annotated CI output.
+
 ### Indexer
 
 The indexer uses plain SQL migrations in `services/indexer/migrations/`, numbered `001_` through `011_`. Apply them in order:
