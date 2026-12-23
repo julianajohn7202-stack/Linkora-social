@@ -18,6 +18,7 @@ import { createGovernanceRouter } from "./routes/governance";
 import { createTipsRouter } from "./routes/tips";
 import { createUsersRouter } from "./routes/users";
 import { createFeedRouter } from "./routes/feed";
+import { QueryCache, RedisQueryCache } from "../cache";
 import { createReputationRouter } from "./routes/reputation";
 import { createSearchRouter } from "./routes/search";
 import { MediaUploadConfig } from "../config";
@@ -88,7 +89,8 @@ export function createApp(
   healthMonitor?: HealthMonitor,
   shutdownState?: { active: boolean },
   mediaUpload?: MediaUploadConfig,
-  webhookDispatcher?: WebhookDispatcher
+  webhookDispatcher?: WebhookDispatcher,
+  queryCache: QueryCache = new RedisQueryCache()
 ): express.Application {
   const app = express();
   app.use(helmet());
