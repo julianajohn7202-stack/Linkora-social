@@ -15,7 +15,9 @@ impl ControlledToken {
     }
 
     pub fn reject(env: Env, enabled: bool) {
-        env.storage().instance().set(&symbol_short!("reject"), &enabled);
+        env.storage()
+            .instance()
+            .set(&symbol_short!("reject"), &enabled);
     }
 
     pub fn balance(env: Env, owner: Address) -> i128 {
@@ -31,7 +33,9 @@ impl ControlledToken {
         store.set(&from, &(available - amount));
         store.set(&to, &received);
         // Reject after both writes to exercise nested rollback.
-        assert!(!store.get::<_, bool>(&symbol_short!("reject")).unwrap_or(false));
+        assert!(!store
+            .get::<_, bool>(&symbol_short!("reject"))
+            .unwrap_or(false));
     }
 }
 
