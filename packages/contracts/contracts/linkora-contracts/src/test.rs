@@ -3949,6 +3949,41 @@ fn test_pool_non_admin_remove_admin_panics() {
 }
 
 #[test]
+fn test_pool_threshold_is_scoped_to_one_pool() {
+    use soroban_sdk::xdr::ToXdr;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(100);
+    let (client, admin, _) = setup_contract(&env);
+    let token = setup_token(&env, &admin);
+    let signer = Address::generate(&env);
+    let admins = vec![&env, signer.clone(), Address::generate(&env)];
+    let flexible = symbol_short!("flexible");
+    let strict = symbol_short!("strict");
+    client.create_pool(&admin, &flexible, &token, &admins, &2);
+    client.create_pool(&admin, &strict, &token, &admins, &2);
+
+    let mut expected = client.get_pool(&flexible).unwrap();
+    let unchanged = client.get_pool(&strict).unwrap().to_xdr(&env);
+    client.update_pool_threshold(&admins, &flexible, &1);
+    expected.threshold = 1;
+    let snapshot = |id: &Symbol| client.get_pool(id).unwrap().to_xdr(&env);
+    assert_eq!(snapshot(&flexible), expected.clone().to_xdr(&env));
+    assert_eq!(snapshot(&strict), unchanged);
+
+    let single = vec![&env, signer];
+    let candidate = Address::generate(&env);
+    assert!(client
+        .try_add_pool_admin(&single, &strict, &candidate)
+        .is_err());
+    client.add_pool_admin(&single, &flexible, &candidate);
+    expected.admins.push_back(candidate);
+    assert_eq!(snapshot(&flexible), expected.to_xdr(&env));
+    assert_eq!(snapshot(&strict), unchanged);
+}
+
+#[test]
 fn test_pool_threshold_updated_event() {
     let env = Env::default();
     env.mock_all_auths();
