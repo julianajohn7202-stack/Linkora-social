@@ -4837,6 +4837,44 @@ fn setup_governance_with_pool(
 }
 
 #[test]
+fn test_gov_execution_retry_preserves_completed_proposal() {
+    use soroban_sdk::xdr::ToXdr;
+
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(100);
+    let (client, admin, _) = setup_governance(&env);
+    let proposer = Address::generate(&env);
+    let token = Address::generate(&env);
+    client.set_profile(&proposer, &String::from_str(&env, "proposer"), &token);
+    let id = client.gov_propose(&proposer, &GovParameter::FeeBps, &500, &None);
+    client.gov_vote(&Address::generate(&env), &id, &true);
+
+    let proposal = client.gov_get_proposal(&id);
+    let vote_end = proposal.created_ledger + proposal.vote_window_ledgers;
+    env.ledger().set_sequence_number(vote_end + 1);
+    assert_eq!(client.gov_finalize(&id), GovStatus::Passed);
+    env.ledger()
+        .set_sequence_number(vote_end + proposal.time_lock_ledgers);
+    assert_eq!(client.get_fee_bps(), 0);
+    client.gov_execute(&admin, &id);
+    assert_eq!(env.events().all().events().len(), 1);
+    let fee = client.get_fee_bps();
+    let executed = client.gov_get_proposal(&id);
+    assert_eq!(fee, 500);
+    assert_eq!(executed.status, GovStatus::Executed);
+
+    assert!(client.try_gov_execute(&admin, &id).is_err());
+    // Read the retry's events before any getter starts a new invocation.
+    assert!(env.events().all().events().is_empty());
+    assert_eq!(client.get_fee_bps(), fee);
+    assert_eq!(
+        client.gov_get_proposal(&id).to_xdr(&env),
+        executed.to_xdr(&env)
+    );
+}
+
+#[test]
 fn test_gov_happy_path_propose_vote_execute() {
     let env = Env::default();
     env.mock_all_auths();
