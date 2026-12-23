@@ -6128,7 +6128,9 @@ fn batch_like_skips_missing_posts_but_rolls_back_on_zero() {
     };
 
     // Zero is invalid even after a valid like has been processed.
-    assert!(client.try_batch_like(&liker, &vec![&env, first, 0]).is_err());
+    assert!(client
+        .try_batch_like(&liker, &vec![&env, first, 0])
+        .is_err());
     check(first, 0);
     check(second, 0);
 
