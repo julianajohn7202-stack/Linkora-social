@@ -6111,6 +6111,42 @@ fn test_like_post_second_call_is_no_op() {
 }
 
 #[test]
+fn batch_like_skips_missing_posts_but_rolls_back_on_zero() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| ledger.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, _, _) = setup_contract(&env);
+    let author = Address::generate(&env);
+    let liker = Address::generate(&env);
+    let first = client.create_post(&author, &String::from_str(&env, "First"));
+    let second = client.create_post(&author, &String::from_str(&env, "Second"));
+    let missing = second + 1;
+
+    let check = |id, count| {
+        assert_eq!(client.get_like_count(&id), count);
+        assert_eq!(client.has_liked(&liker, &id), count != 0);
+    };
+
+    // Zero is invalid even after a valid like has been processed.
+    assert!(client.try_batch_like(&liker, &vec![&env, first, 0]).is_err());
+    check(first, 0);
+    check(second, 0);
+
+    // A missing positive ID is skipped and processing continues.
+    client.batch_like(&liker, &vec![&env, first, missing, second]);
+    check(first, 1);
+    check(missing, 0);
+    check(second, 1);
+
+    let control = Address::generate(&env);
+    client.batch_like(&control, &vec![&env, first, second]);
+    for id in [first, second] {
+        check(id, 2);
+        assert!(client.has_liked(&control, &id));
+    }
+}
+
+#[test]
 fn test_batch_like_deduplicates_duplicate_ids() {
     let env = Env::default();
     env.mock_all_auths();
