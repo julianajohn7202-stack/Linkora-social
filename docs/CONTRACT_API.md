@@ -746,6 +746,8 @@ await sub.start();
 
 ### Error Reference
 
+See [Contract error recovery](contract-recovery.md) for client actions across all operations.
+
 | Code | Name                  | Cause                                                        |
 | ---- | --------------------- | ------------------------------------------------------------ |
 | 112  | `PoolNotFound`        | No pool exists with the given `pool_id`                      |
