@@ -1,10 +1,12 @@
 import { randomUUID } from "crypto";
+import { context, ROOT_CONTEXT, trace, type SpanContext } from "@opentelemetry/api";
 
 export interface NotificationQueueJob<T> {
   id: string;
   payload: T;
   attempts: number;
   enqueuedAt: Date;
+  origin?: SpanContext;
 }
 
 export interface DeadLetterJob<T> extends NotificationQueueJob<T> {
@@ -41,7 +43,8 @@ export class NotificationQueue<T> {
   enqueue(payload: T): string {
     if (!this.accepting) throw new Error("Notification queue is shutting down");
     const id = randomUUID();
-    this.pending.push({ id, payload, attempts: 0, enqueuedAt: new Date() });
+    const origin = trace.getSpanContext(context.active());
+    this.pending.push({ id, payload, attempts: 0, enqueuedAt: new Date(), origin });
     this.pump();
     return id;
   }
@@ -79,7 +82,9 @@ export class NotificationQueue<T> {
       const job = this.pending.shift();
       if (!job) continue;
       this.active += 1;
-      void this.process(job).finally(() => {
+      // A slot may have been freed by a different request. Never inherit its context.
+      const parent = job.origin ? trace.setSpanContext(ROOT_CONTEXT, job.origin) : ROOT_CONTEXT;
+      void context.with(parent, () => this.process(job)).finally(() => {
         this.active -= 1;
         this.pump();
         if (!this.accepting && this.depth === 0) {

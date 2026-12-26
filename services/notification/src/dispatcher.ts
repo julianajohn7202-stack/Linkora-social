@@ -1,3 +1,4 @@
+import { context, trace, SpanStatusCode } from "@opentelemetry/api";
 import {
   NotificationChannel,
   UserNotificationPreferences,
@@ -115,13 +116,33 @@ async function dispatchToChannel(
         })
       );
 
-      if (sender && "send" in sender && typeof sender.send === "function") {
-        await sender.send(channel, payload);
-      } else if (typeof sender === "function") {
-        await sender(preferences, payload);
-      } else {
-        await channelSenders[channel](preferences, payload);
-      }
+      const origin = trace.getSpanContext(context.active());
+      await trace.getTracer("notification").startActiveSpan(
+        "notification.delivery.attempt",
+        {
+          links: origin ? [{ context: origin }] : [],
+          attributes: { "notification.channel": channel, "notification.attempt": attempt },
+        },
+        async (span) => {
+          try {
+            if (sender && "send" in sender) {
+              await sender.send(channel, payload);
+            } else if (typeof sender === "function") {
+              await sender(preferences, payload);
+            } else {
+              await channelSenders[channel](preferences, payload);
+            }
+            span.setAttribute("notification.outcome", "success");
+          } catch (error) {
+            // Provider errors may contain message content.
+            span.setAttribute("notification.outcome", "failure");
+            span.setStatus({ code: SpanStatusCode.ERROR });
+            throw error;
+          } finally {
+            span.end();
+          }
+        }
+      );
 
       return { channel, success: true, attempts: attempt };
     } catch (error) {
