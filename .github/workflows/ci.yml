@@ -241,7 +241,7 @@ jobs:
 
       - name: Download WASM size baseline artifact
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: contract-wasm-sizes
           path: packages/contracts/wasm-size-baseline
