@@ -60,6 +60,34 @@ fn test_reputation_score_overflow_is_rejected() {
 }
 
 #[test]
+fn test_bans_are_independent_across_accounts() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let first = Address::generate(&env);
+    let second = Address::generate(&env);
+
+    let check = |first_banned: bool, second_banned: bool| {
+        assert_eq!(client.is_banned(&first), first_banned);
+        assert_eq!(client.is_banned(&second), second_banned);
+    };
+
+    check(false, false);
+    client.ban(&admin, &first);
+    check(true, false);
+    client.ban(&admin, &second);
+    check(true, true);
+    client.unban(&admin, &first);
+    check(false, true);
+    client.ban(&admin, &first);
+    check(true, true);
+}
+
+#[test]
 fn test_user_moderation_report_and_admin_ban_lifecycle() {
     let env = Env::default();
     env.mock_all_auths();
