@@ -67,6 +67,11 @@ export const serializationRetriesTotal = new Counter(
   "Number of PostgreSQL serialization or deadlock retries"
 );
 
+export const scoreRefreshSkippedTotal = new Counter(
+  "score_refresh_skipped_total",
+  "Number of score refreshes skipped because a run was already active"
+);
+
 export const scoreRefreshDeferredTotal = new Counter(
   "score_refresh_deferred_total",
   "Number of post_scores materialized-view refreshes deferred (active concurrent refresh or lock contention)"
@@ -86,6 +91,7 @@ export function metricsText(): string {
   return [
     serializationRetriesTotal.toPrometheus(),
     scoreRefreshDeferredTotal.toPrometheus(),
+    scoreRefreshSkippedTotal.toPrometheus(),
     cacheHitsTotal.toPrometheus(),
     cacheMissesTotal.toPrometheus(),
     cacheHitRate.toPrometheus(),
