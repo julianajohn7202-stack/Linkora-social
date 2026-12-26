@@ -27,6 +27,7 @@ import { startGossip } from "./gossip";
 import { attachNotificationDispatcher } from "./notifications/events";
 import { NotificationService, PostgresDeviceTokenStore } from "./notifications/service";
 import { createApp } from "./api";
+import { RedisQueryCache } from "./cache";
 import { createDomainProcessor } from "./domain-processor";
 import { applyStateRootDelta } from "./stateRoot";
 import { PostgresDatabase } from "./postgres-db";
@@ -321,13 +322,15 @@ const healthMonitor = new HealthMonitor(pgPool, STELLAR_RPC_URL);
 const abortController = new AbortController();
 const shutdownFlag = { active: false };
 
+const queryCache = new RedisQueryCache(cfg.redisUrl);
 const apiApp = createApp(
   new PostgresDatabase(pgPool),
   pgPool,
   healthMonitor,
   shutdownFlag,
   undefined,
-  webhookDispatcher
+  webhookDispatcher,
+  queryCache
 );
 const httpServer = http.createServer(apiApp);
 
@@ -357,6 +360,8 @@ const gracefulShutdown = new GracefulShutdown({
   onSignal: (signal) => {
     logger.info({ signal }, "Graceful shutdown initiated");
     healthMonitor.markShuttingDown();
+    detachQueryCacheInvalidation();
+    void queryCache.close();
     clearInterval(poolStatsTimer);
     rawEventsRetentionManager.stop();
   },
