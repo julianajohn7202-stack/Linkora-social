@@ -487,6 +487,11 @@ export default function FeedPage() {
     e.preventDefault();
     if (!tippingPost || !currentUserAddress) return;
 
+    // Snapshot the recipient post at submission time so that navigating away
+    // (which would mutate tippingPost) cannot redirect the optimistic balance
+    // update to a different creator.
+    const submittedPost = tippingPost;
+
     // Validate inputs
     const errors: { token?: string; amount?: string } = {};
     const addrResult = validateStellarAddress(tipToken);
@@ -502,8 +507,8 @@ export default function FeedPage() {
 
     setTipSubmitting(true);
     const amountVal = parseFloat(tipAmount);
-    const postTipKey = String(tippingPost.id);
-    const currentTipTotal = Number(tippingPost.tip_total ?? 0);
+    const postTipKey = String(submittedPost.id);
+    const currentTipTotal = Number(submittedPost.tip_total ?? 0);
 
     try {
       // Build, sign, and submit the transaction
@@ -511,7 +516,7 @@ export default function FeedPage() {
         "tip",
         [
           Address.fromString(currentUserAddress).toScVal(),
-          nativeToScVal(Number(tippingPost.id), { type: "u64" }),
+          nativeToScVal(Number(submittedPost.id), { type: "u64" }),
           Address.fromString(tipToken.trim()).toScVal(),
           nativeToScVal(BigInt(Math.floor(amountVal * 10_000_000)), { type: "i128" }),
         ],
@@ -523,7 +528,8 @@ export default function FeedPage() {
         }
       );
 
-      // Apply optimistic update only after successful transaction
+      // Apply optimistic update only after successful transaction, scoped to
+      // the originally selected post regardless of current navigation state.
       const nextTipTotal = currentTipTotal + amountVal;
       OptimisticStore.setTipState(postTipKey, { tipTotal: nextTipTotal });
 

@@ -7,6 +7,8 @@ import { FeeTooltip } from "@/components/ui/FeeTooltip";
 interface TipModalProps {
   postId: number;
   authorName: string;
+  /** Stellar address of the creator being tipped. Used to scope the tip snapshot. */
+  authorAddress: string;
   onClose: () => void;
 }
 
@@ -27,11 +29,11 @@ const SUPPORTED_TOKENS = [
   },
 ];
 
-export function TipModal({ postId, authorName, onClose }: TipModalProps) {
+export function TipModal({ postId, authorName, authorAddress, onClose }: TipModalProps) {
   const [amount, setAmount] = useState("");
   const [tokenIndex, setTokenIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState("");
-  const { status, result, error, tip, reset } = useTip();
+  const { status, result, error, snapshot, tip, reset } = useTip();
 
   const selectedToken = SUPPORTED_TOKENS[tokenIndex];
 
@@ -61,6 +63,7 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
     // Execute transaction via custom hook
     await tip(
       "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN", // Mock user wallet address
+      authorAddress,
       BigInt(postId),
       selectedToken.address,
       amount,
@@ -92,7 +95,12 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
               <div style={styles.successBadge}>✓</div>
               <h3 style={styles.successTitle}>Transaction Successful!</h3>
               <p style={styles.successDesc}>
-                You have tipped <strong>@{authorName}</strong> {amount} {selectedToken.symbol}.
+                You have tipped{" "}
+                <strong>@{snapshot?.recipient ?? authorName}</strong>{" "}
+                {snapshot?.amountRaw ?? amount}{" "}
+                {SUPPORTED_TOKENS.find((t) => t.address === snapshot?.tokenAddress)?.symbol ??
+                  selectedToken.symbol}
+                .
               </p>
               <div style={styles.txBox}>
                 <div style={styles.txRow}>
