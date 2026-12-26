@@ -72,7 +72,7 @@ export function PostComposeModal({ isOpen, onClose, publicKey }: PostComposeModa
 
   const handleSubmit = useCallback(
     async (content: string, attachments?: File[], poll?: any[]) => {
-      if (!publicKey) return;
+      if (!publicKey) return false;
 
       setPublishState({ status: "awaiting_signature", errorMsg: "", postId: null, txHash: null });
 
@@ -154,6 +154,7 @@ export function PostComposeModal({ isOpen, onClose, publicKey }: PostComposeModa
           postId: null,
           txHash: null,
         });
+        return false;
       }
     },
     [publicKey, onClose, router]
