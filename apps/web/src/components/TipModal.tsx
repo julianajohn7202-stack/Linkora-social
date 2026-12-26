@@ -97,7 +97,24 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
               <div style={styles.txBox}>
                 <div style={styles.txRow}>
                   <span style={styles.txLabel}>Transaction Hash</span>
-                  <code style={styles.txHash}>{result.hash.slice(0, 16)}...</code>
+                  <a
+                    href={`https://stellar.expert/explorer/public/tx/${encodeURIComponent(result.hash)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={styles.txHashLink}
+                    // eslint-disable-next-line jsx-a11y/no-autofocus
+                    autoFocus
+                    aria-label={`View transaction ${result.hash.slice(0, 8)}…${result.hash.slice(-6)} on Stellar Expert`}
+                    onMouseEnter={(e) => {
+                      (e.currentTarget as HTMLAnchorElement).style.textDecoration = "underline";
+                    }}
+                    onMouseLeave={(e) => {
+                      (e.currentTarget as HTMLAnchorElement).style.textDecoration = "none";
+                    }}
+                  >
+                    <code style={styles.txHash}>{result.hash.slice(0, 16)}…</code>
+                    <span style={styles.txLinkIcon} aria-hidden="true"> ↗</span>
+                  </a>
                 </div>
                 <div style={styles.txRow}>
                   <span style={styles.txLabel}>Ledger Sequence</span>
@@ -490,6 +507,20 @@ const styles: Record<string, React.CSSProperties> = {
   txHash: {
     color: "#38bdf8",
     fontFamily: "monospace",
+  },
+  txHashLink: {
+    color: "#38bdf8",
+    textDecoration: "none" as const,
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    cursor: "pointer",
+    borderRadius: "4px",
+    outline: "none",
+  },
+  txLinkIcon: {
+    color: "#38bdf8",
+    fontSize: "0.8rem",
   },
   txValue: {
     color: "#f8fafc",

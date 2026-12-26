@@ -28,6 +28,7 @@ interface PublishState {
   status: SubmitStatus;
   errorMsg: string;
   postId: number | null;
+  txHash: string | null;
 }
 
 export interface ComposeModalProps {
@@ -45,6 +46,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
     status: "idle",
     errorMsg: "",
     postId: null,
+    txHash: null,
   });
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -62,7 +64,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
     const handleOpen = () => {
       triggerRef.current = document.activeElement;
       setIsOpen(true);
-      setPublishState({ status: "idle", errorMsg: "", postId: null });
+      setPublishState({ status: "idle", errorMsg: "", postId: null, txHash: null });
     };
     window.addEventListener("open-compose", handleOpen);
     return () => window.removeEventListener("open-compose", handleOpen);
@@ -176,6 +178,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
           status: "error",
           errorMsg: validation.error || "Invalid post content",
           postId: null,
+          txHash: null,
         });
         return;
       }
@@ -185,7 +188,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
         message: "Submitting transaction to Stellar network...",
       });
 
-      setPublishState({ status: "awaiting_signature", errorMsg: "", postId: null });
+      setPublishState({ status: "awaiting_signature", errorMsg: "", postId: null, txHash: null });
 
       try {
         // Detect if we're in Playwright/E2E test environment to return a confirmed post result
@@ -208,16 +211,18 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
           }));
 
           const newPostId = result.id;
+          const resolvedTxHash = (result as { transactionHash?: string }).transactionHash ?? "mocked_tx_hash";
           setPublishState({
             status: "success",
             errorMsg: "",
             postId: newPostId,
+            txHash: resolvedTxHash,
           });
 
           updateNotification(notificationId, {
             status: "success",
             message: "Post published to Stellar blockchain!",
-            txHash: result.transactionHash || "mocked_tx_hash",
+            txHash: resolvedTxHash,
           });
 
           // Optimistically prepend to feed
@@ -279,6 +284,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
             status: "success",
             errorMsg: "",
             postId: newPostId,
+            txHash: submitRes.hash,
           });
 
           updateNotification(notificationId, {
@@ -308,6 +314,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
           status: "error",
           errorMsg: message,
           postId: null,
+          txHash: null,
         });
 
         updateNotification(notificationId, {
@@ -334,8 +341,15 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
     }
   };
 
+  // Move keyboard focus to the tx link when the success state appears.
+  useEffect(() => {
+    if (publishState.status === "success" && publishState.txHash && txLinkRef.current) {
+      txLinkRef.current.focus();
+    }
+  }, [publishState.status, publishState.txHash]);
+
   const handleTryAgain = () => {
-    setPublishState({ status: "idle", errorMsg: "", postId: null });
+    setPublishState({ status: "idle", errorMsg: "", postId: null, txHash: null });
   };
 
   const handleBackdropClick = (e: React.MouseEvent) => {
@@ -387,6 +401,18 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
             <p style={styles.successText}>
               Your post has been successfully published to the blockchain.
             </p>
+            {publishState.txHash && (
+              <a
+                ref={txLinkRef}
+                href={`https://stellar.expert/explorer/public/tx/${encodeURIComponent(publishState.txHash)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={styles.txLink}
+                aria-label={`View transaction ${publishState.txHash.slice(0, 8)}…${publishState.txHash.slice(-6)} on Stellar Expert (opens in new tab)`}
+              >
+                View transaction on Stellar Expert ↗
+              </a>
+            )}
             <div style={styles.successActions}>
               <button onClick={handleCloseSuccess} style={styles.viewPostButton}>
                 View Post →
@@ -394,7 +420,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
               <button
                 onClick={() => {
                   setContent("");
-                  setPublishState({ status: "idle", errorMsg: "", postId: null });
+                  setPublishState({ status: "idle", errorMsg: "", postId: null, txHash: null });
                 }}
                 style={styles.createAnotherButton}
               >
@@ -716,6 +742,17 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "center",
     padding: "var(--spacing-xl)",
     textAlign: "center",
+  },
+  txLink: {
+    display: "inline-block",
+    marginBottom: "var(--spacing-md)",
+    fontSize: "0.85rem",
+    color: "var(--color-primary)",
+    textDecoration: "none",
+    borderRadius: "4px",
+    padding: "2px 4px",
+    transition: "text-decoration 0.1s",
+    outline: "none",
   },
   successIcon: {
     fontSize: "4rem",
