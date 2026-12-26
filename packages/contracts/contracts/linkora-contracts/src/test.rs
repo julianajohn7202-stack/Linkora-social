@@ -980,6 +980,40 @@ fn test_tip_block_multiple_blocked_tippers_panic_independently() {
 }
 
 #[test]
+fn test_reduced_bio_limit_preserves_existing_profile_and_last_accepted_bio() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let user = Address::generate(&env);
+    let token = Address::generate(&env);
+    let username = String::from_str(&env, "alice");
+    client.set_profile(&user, &username, &token);
+    assert_eq!(client.get_max_bio_len(), MAX_BIO_LEN);
+    let original = String::from_str(&env, &"a".repeat(MAX_BIO_LEN as usize));
+    client.set_profile_bio(&user, &original);
+
+    client.set_max_bio_len(&admin, &8);
+    assert_eq!(client.get_max_bio_len(), 8);
+    assert_eq!(client.get_profile_bio(&user), Some(original));
+    assert_eq!(client.get_profile(&user).unwrap().username, username);
+
+    let accepted = String::from_str(&env, "abcdefgh");
+    client.set_profile_bio(&user, &accepted);
+    assert_eq!(client.get_profile_bio(&user), Some(accepted.clone()));
+    let oversized = String::from_str(&env, "abcdefghi");
+    assert!(client.try_set_profile_bio(&user, &oversized).is_err());
+    assert_eq!(client.get_profile_bio(&user), Some(accepted));
+    let profile = client.get_profile(&user).unwrap();
+    assert_eq!(profile.address, user);
+    assert_eq!(profile.username, username);
+    assert_eq!(profile.creator_token, token);
+}
+
+#[test]
 fn test_profile_count() {
     let env = Env::default();
     env.mock_all_auths();
