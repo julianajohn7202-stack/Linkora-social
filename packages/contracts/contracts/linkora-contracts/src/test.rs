@@ -5149,6 +5149,40 @@ fn test_gov_quorum_decay_allows_passage() {
 }
 
 #[test]
+fn veto_requires_distinct_admins_and_only_changes_the_target() {
+    use soroban_sdk::xdr::ToXdr;
+
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| ledger.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, _, _, pool, admins) = setup_governance_with_pool(&env);
+    let proposer = Address::generate(&env);
+    let token = client.get_pool(&pool).unwrap().token;
+    client.set_profile(&proposer, &String::from_str(&env, "alice"), &token);
+    let target = client.gov_propose(&proposer, &GovParameter::FeeBps, &500, &None);
+    let control = client.gov_propose(&proposer, &GovParameter::FeeBps, &400, &None);
+    let mut expected = client.gov_get_proposal(&target);
+    assert_eq!(expected.status, GovStatus::Active);
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = expected.created_ledger + expected.vote_window_ledgers;
+    });
+
+    // Compare every proposal field, including vote totals and timing snapshots.
+    let snapshot = |id| client.gov_get_proposal(&id).to_xdr(&env);
+    let untouched = snapshot(control);
+    let repeated = vec![&env, admins.get(0).unwrap(), admins.get(0).unwrap()];
+    assert_eq!(repeated.len(), admins.len());
+    assert!(client.try_gov_veto(&repeated, &pool, &target).is_err());
+    assert_eq!(snapshot(target), expected.clone().to_xdr(&env));
+    assert_eq!(snapshot(control), untouched);
+
+    client.gov_veto(&admins, &pool, &target);
+    expected.status = GovStatus::Vetoed;
+    assert_eq!(snapshot(target), expected.to_xdr(&env));
+    assert_eq!(snapshot(control), untouched);
+}
+
+#[test]
 fn test_gov_veto_during_timelock() {
     let env = Env::default();
     env.mock_all_auths();
