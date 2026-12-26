@@ -100,6 +100,40 @@ fn test_ban_prevents_post_creation() {
 }
 
 #[test]
+fn test_claim_only_consumes_one_recipient_epoch_pair() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_sequence_number(100);
+    let (client, admin, _) = setup_contract(&env);
+    let token = setup_token(&env, &admin);
+    let creator = Address::generate(&env);
+    let other = Address::generate(&env);
+    let mut claims = Map::new(&env);
+    claims.set(creator.clone(), 300);
+    claims.set(other.clone(), 125);
+    let first = client.distribute_rewards(&admin, &token, &claims);
+
+    env.ledger().set_sequence_number(200);
+    claims.set(creator.clone(), 700);
+    claims.set(other.clone(), 250);
+    let second = client.distribute_rewards(&admin, &token, &claims);
+    assert_ne!(first, second);
+    let entitlements = |user: &Address| {
+        (
+            client.get_claimable_reward(user, &first),
+            client.get_claimable_reward(user, &second),
+        )
+    };
+    assert_eq!(entitlements(&creator), (300, 700));
+    assert_eq!(entitlements(&other), (125, 250));
+
+    assert_eq!(client.claim_reward(&creator, &first), 300);
+    assert_eq!(TokenClient::new(&env, &token).balance(&creator), 300);
+    assert_eq!(entitlements(&creator), (0, 700));
+    assert_eq!(entitlements(&other), (125, 250));
+}
+
+#[test]
 fn test_reward_distribution_and_single_claim() {
     let env = Env::default();
     env.mock_all_auths();
