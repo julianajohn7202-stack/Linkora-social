@@ -6877,6 +6877,41 @@ fn register_oracle(
 // ── register_oracle tests ───────────────────────────────────────────────────
 
 #[test]
+fn test_signed_attestations_use_the_named_oracle_key() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(500);
+    let (client, admin, _) = setup_contract(&env);
+    let creator = Address::generate(&env);
+    let (start, end) = (400u64, 600u64);
+    let first = symbol_short!("first");
+    let second = symbol_short!("second");
+    let first_key = oracle_signing_key(1);
+    let second_key = oracle_signing_key(2);
+    register_oracle(&client, &admin, &first, &first_key, &env);
+    register_oracle(&client, &admin, &second, &second_key, &env);
+
+    for (name, alternate, key, views) in [
+        (&first, &second, &first_key, 7u8),
+        (&second, &first, &second_key, 9u8),
+    ] {
+        // CBOR map {"views": n}. Distinct counts give each report a fresh hash.
+        let report = Bytes::from_slice(&env, &[0xa1, 0x65, b'v', b'i', b'e', b'w', b's', views]);
+        let signature = sign_attestation(&env, key, &report);
+
+        // Check the mismatch before a successful submission consumes the hash.
+        assert!(client
+            .try_verify_analytics_attestation(
+                alternate, &report, &signature, &creator, &start, &end
+            )
+            .is_err());
+        assert!(
+            client.verify_analytics_attestation(name, &report, &signature, &creator, &start, &end,)
+        );
+    }
+}
+
+#[test]
 fn test_register_oracle_admin_success() {
     let env = Env::default();
     env.mock_all_auths();
