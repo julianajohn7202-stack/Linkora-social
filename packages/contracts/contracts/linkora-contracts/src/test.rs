@@ -1125,6 +1125,54 @@ fn test_get_post_returns_none_for_deleted_post() {
 }
 
 #[test]
+fn test_batch_unfollow_preserves_other_edges() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, _, _) = setup_contract(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let carol = Address::generate(&env);
+    let retained = Address::generate(&env);
+    let outsider = Address::generate(&env);
+
+    client.follow(&alice, &bob);
+    client.follow(&bob, &alice);
+    client.follow(&alice, &carol);
+    client.follow(&alice, &retained);
+    client.follow(&outsider, &retained);
+
+    let graph = |user: &Address| {
+        (
+            client.get_following(user, &0, &50),
+            client.get_followers(user, &0, &50),
+        )
+    };
+    let none = Vec::<Address>::new(&env);
+    let incoming = vec![&env, bob.clone()];
+    let outgoing = vec![&env, bob.clone(), carol.clone(), retained.clone()];
+    assert_eq!(graph(&alice), (outgoing, incoming.clone()));
+    let retained_before = graph(&retained);
+    let outsider_before = graph(&outsider);
+    assert_eq!(
+        retained_before.1,
+        vec![&env, alice.clone(), outsider.clone()]
+    );
+    assert_eq!(outsider_before.0, vec![&env, retained.clone()]);
+
+    client.batch_unfollow(&alice, &vec![&env, bob.clone(), carol.clone()]);
+
+    assert_eq!(graph(&alice), (vec![&env, retained.clone()], incoming));
+    assert_eq!(graph(&bob), (vec![&env, alice], none.clone()));
+    assert_eq!(graph(&carol), (none.clone(), none));
+    assert_eq!(graph(&retained), retained_before);
+    assert_eq!(graph(&outsider), outsider_before);
+}
+
+#[test]
 fn test_follow_and_unfollow() {
     let env = Env::default();
     env.mock_all_auths();
