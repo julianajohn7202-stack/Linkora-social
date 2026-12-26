@@ -81,6 +81,8 @@ Rules:
 
 ## Commit Guidelines
 
+For maintainers, see [how the release script uses commits and changes files](docs/RELEASE_SCRIPT.md).
+
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
