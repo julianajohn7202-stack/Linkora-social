@@ -1029,6 +1029,8 @@ Apply the same `infra/nginx/nginx.conf` in staging and production. In a Kubernet
 
 ## 8. Monitoring and Alerting
 
+Follow [Local monitoring](local-monitoring.md) to trace one HTTP request into Grafana.
+
 All services emit structured JSON logs via [pino](https://getpino.io). Each log line includes a `service` field for easy filtering.
 
 ### Key log events to alert on
