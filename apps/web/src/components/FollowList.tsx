@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
-import { LinkoraClient } from "linkora-sdk";
+import { signTransaction } from "@stellar/freighter-api";
+import { useWalletContext } from "./WalletProvider";
+import { LinkoraClient, NETWORK_PASSPHRASES } from "linkora-sdk";
 import { OptimisticStore } from "@/lib/optimisticStore";
 import { AnimatedList } from "@/components/AnimatedList";
 
@@ -16,6 +18,7 @@ interface FollowListProps {
   type: "followers" | "following";
 }
 
+const networkPassphrase = process.env.NEXT_PUBLIC_NETWORK_PASSPHRASE || NETWORK_PASSPHRASES.testnet;
 const PAGE_SIZE = 50;
 
 function getBlockieSvg(address: string) {
@@ -46,7 +49,15 @@ function FollowListPage({ address, type }: FollowListProps) {
   const [total, setTotal] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [blockedList, setBlockedList] = useState<string[]>([]);
-  const [currentUser, setCurrentUser] = useState<string | null>(null);
+  const { address: currentUser, network } = useWalletContext();
+  const scope = JSON.stringify([network, currentUser]);
+  const activeScope = useRef(scope);
+  useEffect(() => {
+    activeScope.current = scope;
+    return () => {
+      activeScope.current = "";
+    };
+  }, [scope]);
 
   const [, setTick] = useState(0);
 
@@ -55,6 +66,7 @@ function FollowListPage({ address, type }: FollowListProps) {
 
   useEffect(() => {
     client.current = new LinkoraClient({
+      networkPassphrase,
       contractId:
         process.env.NEXT_PUBLIC_CONTRACT_ID ||
         "CBQHLSNMBF4HS3UX2PV72T75V2SXE7M2EZZTQ6YC5DSXIGGY4NPSAFAF",
@@ -62,11 +74,6 @@ function FollowListPage({ address, type }: FollowListProps) {
     });
 
     if (typeof window !== "undefined") {
-      const storedUser =
-        localStorage.getItem("linkora_wallet_address") ||
-        localStorage.getItem("linkora_wallet_public_key");
-      setCurrentUser(storedUser);
-
       const storedBlocked = localStorage.getItem("linkora_blocked_accounts");
       if (storedBlocked) {
         try {
@@ -148,26 +155,32 @@ function FollowListPage({ address, type }: FollowListProps) {
     }
 
     const targetAddress = targetUser.address;
-    const isFollowing = OptimisticStore.isFollowing(targetAddress);
-
-    OptimisticStore.setFollowing(targetAddress, !isFollowing);
-    OptimisticStore.setPending(targetAddress, { isPending: true });
+    const key = `${scope}:${targetAddress}`;
+    if (OptimisticStore.isPending(key)) return;
+    const isFollowing = OptimisticStore.isFollowing(key);
+    OptimisticStore.setPending(key, true);
+    OptimisticStore.setFollowing(key, !isFollowing);
 
     try {
-      const isMockAddress = targetAddress.includes("XXXX") || currentUser.includes("XXXX");
-      if (client.current && !isMockAddress) {
-        if (isFollowing) {
-          client.current.unfollow(currentUser, targetAddress);
-        } else {
-          client.current.follow(currentUser, targetAddress);
-        }
+      if (targetAddress.includes("XXXX") || currentUser.includes("XXXX")) return;
+      if (!client.current) throw new Error("Wallet client unavailable");
+      const signer = {
+        signTransaction: (xdr: string) => {
+          if (activeScope.current !== scope) throw new Error("Wallet changed");
+          return signTransaction(xdr, { address: currentUser, networkPassphrase });
+        },
+      };
+      if (isFollowing) {
+        await client.current.submitUnfollow(currentUser, targetAddress, signer);
+      } else {
+        await client.current.submitFollow(currentUser, targetAddress, signer);
       }
-      await new Promise((r) => setTimeout(r, 600));
     } catch (err) {
-      OptimisticStore.setFollowing(targetAddress, isFollowing);
-      alert(err instanceof Error ? err.message : "Action failed");
+      OptimisticStore.setFollowing(key, isFollowing);
+      if (activeScope.current === scope)
+        alert(err instanceof Error ? err.message : "Action failed");
     } finally {
-      OptimisticStore.setPending(targetAddress, { isPending: false });
+      OptimisticStore.setPending(key, false);
     }
   };
 
@@ -227,8 +240,9 @@ function FollowListPage({ address, type }: FollowListProps) {
         getKey={(user) => user.address}
         className="flex flex-col gap-3"
         renderItem={(user, state) => {
-          const isFollowing = OptimisticStore.isFollowing(user.address);
-          const isPending = OptimisticStore.isPending(user.address);
+          const key = `${scope}:${user.address}`;
+          const isFollowing = OptimisticStore.isFollowing(key);
+          const isPending = OptimisticStore.isPending(key);
           const isMe = currentUser?.toLowerCase() === user.address.toLowerCase();
 
           return (
