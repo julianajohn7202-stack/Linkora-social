@@ -6983,6 +6983,57 @@ fn test_set_credential_authority_by_non_admin_panics() {
 }
 
 #[test]
+fn test_credential_proof_and_nullifier_lifecycle() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let user = Address::generate(&env);
+    let key = credential_authority_signing_key(7);
+    client.set_credential_authority(&admin, &credential_authority_pubkey(&env, &key));
+
+    // Two leaves, with the smaller sibling first in the sorted SHA-256 input.
+    let leaf = BytesN::from_array(&env, &[2; 32]);
+    let proof = vec![&env, BytesN::from_array(&env, &[1; 32])];
+    let mut pair = [1u8; 64];
+    pair[32..].fill(2);
+    let root: BytesN<32> = env.crypto().sha256(&Bytes::from_slice(&env, &pair)).into();
+    let signature = sign_credential_root(&env, &key, &root);
+    client.update_credential_root(&user, &root, &signature);
+
+    let original = BytesN::from_array(&env, &[4; 32]);
+    let fresh = BytesN::from_array(&env, &[5; 32]);
+    let recorded = |nullifier: &BytesN<32>| {
+        env.as_contract(&client.address, || {
+            let key = StorageKey::NullifierSet(user.clone(), nullifier.clone());
+            env.storage().persistent().get::<_, bool>(&key)
+        })
+    };
+    assert_eq!(recorded(&original), None);
+    assert_eq!(recorded(&fresh), None);
+
+    // Success consumes only the original nullifier.
+    assert!(client.verify_credential(&user, &proof, &leaf, &original));
+    assert_eq!(recorded(&original), Some(true));
+    assert_eq!(recorded(&fresh), None);
+
+    // A fresh nullifier reaches proof validation and remains available on failure.
+    let altered = BytesN::from_array(&env, &[3; 32]);
+    assert!(!client.verify_credential(&user, &proof, &altered, &fresh));
+    assert_eq!(recorded(&original), Some(true));
+    assert_eq!(recorded(&fresh), None);
+
+    // Replay fails without clearing the marker or changing the signed root.
+    assert!(!client.verify_credential(&user, &proof, &leaf, &original));
+    assert_eq!(recorded(&original), Some(true));
+    assert_eq!(recorded(&fresh), None);
+    assert_eq!(client.get_credential_root(&user), Some(root));
+}
+
+#[test]
 fn test_update_credential_root_valid_signature_accepted() {
     let env = Env::default();
     env.mock_all_auths();
