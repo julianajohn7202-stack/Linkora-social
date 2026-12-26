@@ -41,7 +41,9 @@ export async function fetchAndCachePosts(
   }
 
   const data = await res.json();
-  const indexerPosts = data.posts || [];
+  if (!Array.isArray(data?.posts)) throw new Error("Invalid posts response");
+  if (!isCurrent()) return [];
+  const indexerPosts = data.posts;
   const finalPosts: Post[] = [];
 
   // 2. Fetch content/profile details for each post, using local cache as much as possible.
