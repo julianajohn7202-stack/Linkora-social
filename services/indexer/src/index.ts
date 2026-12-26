@@ -19,7 +19,7 @@
 
 import http from "http";
 import { InstrumentedPool } from "./instrumented-pool";
-import { streamEvents, backfillStartupGap, RawEvent, BatchProcessor } from "./stream";
+import { streamEvents, backfillStartupGap, recoverStartupGap, RawEvent, BatchProcessor } from "./stream";
 import { IngestPipeline, IngestEvent } from "./pipeline";
 import { bus } from "./bus";
 import { attachWebSocketServer } from "./ws";
@@ -467,6 +467,12 @@ async function main(): Promise<void> {
   const backfillCoordinator = new BackfillCoordinator(cfg.backfill, rangeFetcher);
   healthMonitor.setBackfillCoordinator(backfillCoordinator);
 
+  // Expose health and metrics during long catch-ups. Keep startup and
+  // readiness probes closed until recovery returns.
+  httpServer.listen(PORT, () => {
+    console.log(`[indexer] HTTP + WS listening on :${PORT} (ws path /ws)`);
+  });
+
   // ── Startup gap detection ─────────────────────────────────────────────────
   // If the indexer was down, fetch the current ledger from RPC and backfill
   // any ledgers between processed_cursor and current before streaming live.
@@ -480,14 +486,15 @@ async function main(): Promise<void> {
       if (rpcRes.ok) {
         const rpcJson = (await rpcRes.json()) as { result?: { sequence: number } };
         const currentLedger = rpcJson.result?.sequence ?? 0;
-        if (currentLedger > initialCursor + 1) {
+        if (currentLedger > initialCursor) {
           const gapSize = currentLedger - initialCursor;
           console.log(
             `[indexer] Startup gap detected: processed=${initialCursor}, current=${currentLedger}, gapSize=${gapSize}. Backfilling…`
           );
           // Use the coordinator for startup gap recovery as well, so depth
           // limits and circuit breaker apply consistently.
-          const recovered = await backfillCoordinator.recoverGap(
+          const recovered = await recoverStartupGap(
+            backfillCoordinator,
             initialCursor + 1,
             currentLedger,
             processBatch,
@@ -505,10 +512,7 @@ async function main(): Promise<void> {
     }
   }
 
-  httpServer.listen(PORT, () => {
-    console.log(`[indexer] HTTP + WS listening on :${PORT} (ws path /ws)`);
-    healthMonitor.markStarted();
-  });
+  healthMonitor.markStarted();
 
   // Start score refresh service
   scoreRefreshService.start();
@@ -528,7 +532,7 @@ async function main(): Promise<void> {
       rpcUrl: STELLAR_RPC_URL,
       contractId: CONTRACT_ID,
       startLedger: START_LEDGER,
-      initialCursor,
+      initialCursor: await pipeline.readCursor(),
       ratePerSec: cfg.rpcRateLimitPerSec,
       minPollMs: cfg.minPollIntervalMs,
       maxPollMs: cfg.maxPollIntervalMs,
