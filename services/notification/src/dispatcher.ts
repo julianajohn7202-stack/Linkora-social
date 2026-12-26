@@ -4,7 +4,7 @@ import {
   UserNotificationPreferences,
   getUserPreferences,
 } from "./preferences";
-import { NotificationQueue } from "./queue";
+import { NotificationQueue, PermanentDeliveryError } from "./queue";
 
 export interface NotificationPayload {
   id?: string;
@@ -21,6 +21,7 @@ export interface DispatchResult {
   success: boolean;
   attempts: number;
   error?: string;
+  retryable?: boolean;
 }
 
 export interface DispatchSummary {
@@ -99,11 +100,13 @@ async function dispatchToChannel(
   channel: NotificationChannel,
   preferences: UserNotificationPreferences,
   payload: NotificationPayload,
-  sender?: ChannelSender
+  sender?: ChannelSender,
+  previousAttempts = 0,
+  limit = MAX_ATTEMPTS
 ): Promise<DispatchResult> {
   let lastError: string | undefined;
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  for (let attempt = previousAttempts + 1; attempt <= limit; attempt++) {
     try {
       console.log(
         JSON.stringify({
@@ -158,7 +161,11 @@ async function dispatchToChannel(
           error: lastError,
         })
       );
-      if (attempt < MAX_ATTEMPTS) {
+      if (error instanceof PermanentDeliveryError ||
+          (error instanceof Error && "retryable" in error && error.retryable === false)) {
+        return { channel, success: false, attempts: attempt, retryable: false, error: lastError };
+      }
+      if (attempt < limit) {
         await delay(BASE_BACKOFF_MS * 2 ** (attempt - 1));
       }
     }
@@ -167,7 +174,7 @@ async function dispatchToChannel(
   return {
     channel,
     success: false,
-    attempts: MAX_ATTEMPTS,
+    attempts: limit,
     error: lastError,
   };
 }
@@ -190,7 +197,7 @@ export async function dispatch(
   }
 
   const preferences = await getUserPreferences(userAddress);
-  const channels = await getEnabledChannels(userAddress);
+  const channels = getEnabledChannels(preferences);
 
   const rawResults = await Promise.all(
     channels.map((channel) =>
@@ -212,16 +219,34 @@ export async function dispatch(
   return response;
 }
 
-export const notificationQueue = new NotificationQueue<NotificationPayload>(async (payload) => {
-  const recipient = payload.recipient ?? "";
-  const summary = await dispatch(recipient, payload);
-  const failed = summary.results.filter((result) => !result.success);
-  if (failed.length > 0) {
-    throw new Error(
-      `Notification delivery failed for ${failed.map((result) => result.channel).join(", ")}`
-    );
-  }
-});
+export function createNotificationQueue(sender?: ChannelSender) {
+  return new NotificationQueue<NotificationPayload, DispatchResult[]>(async (payload, job) => {
+    const preferences = await getUserPreferences(payload.recipient ?? "");
+    const channels = getEnabledChannels(preferences);
+    const previous = job.state ?? [];
+    const pending = channels.filter((channel) => {
+      const result = previous.find((entry) => entry.channel === channel);
+      return !result || (!result.success && result.retryable !== false);
+    });
+
+    // The queue owns backoff. Each round makes one attempt per pending channel.
+    const updates = await Promise.all(pending.map((channel) => {
+      const attempts = previous.find((entry) => entry.channel === channel)?.attempts ?? 0;
+      return dispatchToChannel(channel, preferences, payload, sender, attempts, attempts + 1);
+    }));
+    job.state = [...previous.filter((entry) => !pending.includes(entry.channel)), ...updates];
+    const failed = job.state.filter((entry) => !entry.success);
+    if (failed.length) {
+      const message = `Notification delivery failed for ${failed.map((r) => r.channel).join(", ")}`;
+      if (updates.some((entry) => !entry.success && entry.retryable !== false)) {
+        throw new Error(message);
+      }
+      throw new PermanentDeliveryError(message);
+    }
+  });
+}
+
+export const notificationQueue = createNotificationQueue();
 
 export function enqueueNotification(payload: NotificationPayload): string {
   return notificationQueue.enqueue(payload);

@@ -1,7 +1,12 @@
 import { randomUUID } from "crypto";
 import { context, ROOT_CONTEXT, trace, type SpanContext } from "@opentelemetry/api";
 
-export interface NotificationQueueJob<T> {
+export class PermanentDeliveryError extends Error {
+  readonly retryable = false;
+}
+
+export interface NotificationQueueJob<T, State = unknown> {
+  state?: State;
   id: string;
   payload: T;
   attempts: number;
@@ -9,7 +14,7 @@ export interface NotificationQueueJob<T> {
   origin?: SpanContext;
 }
 
-export interface DeadLetterJob<T> extends NotificationQueueJob<T> {
+export interface DeadLetterJob<T, State = unknown> extends NotificationQueueJob<T, State> {
   error: string;
   failedAt: Date;
 }
@@ -20,9 +25,9 @@ export interface NotificationQueueOptions {
   concurrency?: number;
 }
 
-export class NotificationQueue<T> {
-  private readonly pending: NotificationQueueJob<T>[] = [];
-  private readonly deadLetters: DeadLetterJob<T>[] = [];
+export class NotificationQueue<T, State = unknown> {
+  private readonly pending: NotificationQueueJob<T, State>[] = [];
+  private readonly deadLetters: DeadLetterJob<T, State>[] = [];
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly concurrency: number;
@@ -32,7 +37,7 @@ export class NotificationQueue<T> {
   private resolveDrain: (() => void) | null = null;
 
   constructor(
-    private readonly handler: (payload: T) => Promise<void>,
+    private readonly handler: (payload: T, job: NotificationQueueJob<T, State>) => Promise<void>,
     options: NotificationQueueOptions = {}
   ) {
     this.maxRetries = options.maxRetries ?? 3;
@@ -53,7 +58,7 @@ export class NotificationQueue<T> {
     return this.pending.length + this.active;
   }
 
-  getDeadLetters(): readonly DeadLetterJob<T>[] {
+  getDeadLetters(): readonly DeadLetterJob<T, State>[] {
     return this.deadLetters;
   }
 
@@ -96,15 +101,16 @@ export class NotificationQueue<T> {
     }
   }
 
-  private async process(job: NotificationQueueJob<T>): Promise<void> {
+  private async process(job: NotificationQueueJob<T, State>): Promise<void> {
     let lastError = "Unknown notification delivery error";
     for (let attempt = 1; attempt <= this.maxRetries + 1; attempt += 1) {
       job.attempts = attempt;
       try {
-        await this.handler(job.payload);
+        await this.handler(job.payload, job);
         return;
       } catch (error) {
         lastError = error instanceof Error ? error.message : String(error);
+        if (error instanceof PermanentDeliveryError) break;
         if (attempt <= this.maxRetries) {
           await new Promise<void>((resolve) =>
             setTimeout(resolve, this.baseDelayMs * 2 ** (attempt - 1))
