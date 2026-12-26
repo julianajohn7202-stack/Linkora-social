@@ -34,6 +34,10 @@ function formatAddress(addr: string) {
 }
 
 export function FollowList({ address, type }: FollowListProps) {
+  return <FollowListPage key={`${address}:${type}`} address={address} type={type} />;
+}
+
+function FollowListPage({ address, type }: FollowListProps) {
   const [users, setUsers] = useState<FollowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +50,7 @@ export function FollowList({ address, type }: FollowListProps) {
 
   const [, setTick] = useState(0);
 
-  const loadingRef = useRef(false);
+  const request = useRef<AbortController | null>(null);
   const client = useRef<LinkoraClient | null>(null);
 
   useEffect(() => {
@@ -79,20 +83,23 @@ export function FollowList({ address, type }: FollowListProps) {
 
   const load = useCallback(
     async (pageNumber: number) => {
-      if (loadingRef.current) return;
-      loadingRef.current = true;
+      if (request.current) return;
+      const controller = new AbortController();
+      request.current = controller;
       setLoading(true);
       setError(null);
       const offset = pageNumber * PAGE_SIZE;
 
       try {
         const res = await fetch(
-          `/api/follows/${address}/${type}?limit=${PAGE_SIZE}&offset=${offset}`
+          `/api/follows/${address}/${type}?limit=${PAGE_SIZE}&offset=${offset}`,
+          { signal: controller.signal }
         );
         if (!res.ok) {
           throw new Error("Failed to load list");
         }
         const data = await res.json();
+        if (controller.signal.aborted) return;
         const listField = type === "followers" ? data.followers : data.following;
         const nextUsers = Array.isArray(listField) ? listField : [];
 
@@ -100,19 +107,26 @@ export function FollowList({ address, type }: FollowListProps) {
         setPage(pageNumber);
         setTotal(Number(data.total ?? offset + nextUsers.length));
         setHasMore(data.has_more ?? nextUsers.length >= PAGE_SIZE);
-      } catch (err) {
+      } catch {
+        if (controller.signal.aborted) return;
         setError("Failed to load users. Please try again later.");
         setHasMore(false);
       } finally {
-        setLoading(false);
-        loadingRef.current = false;
+        if (request.current === controller) {
+          request.current = null;
+          setLoading(false);
+        }
       }
     },
     [address, type]
   );
 
   useEffect(() => {
-    load(0);
+    void load(0);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
   }, [load]);
 
   const goToPreviousPage = useCallback(() => {
