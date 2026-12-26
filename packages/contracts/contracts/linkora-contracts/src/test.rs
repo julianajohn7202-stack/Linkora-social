@@ -2610,6 +2610,41 @@ fn test_upgrade_emits_contract_upgraded_event() {
 }
 
 #[test]
+fn test_isolated_role_revocation() {
+    let env = Env::default();
+    env.ledger().with_mut(|l| l.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let operator = Address::generate(&env);
+    let other = Address::generate(&env);
+    let check_roles = |moderator, pauser, other_pauser| {
+        assert_eq!(client.has_role(&operator, &Role::Moderator), moderator);
+        assert_eq!(client.has_role(&operator, &Role::Pauser), pauser);
+        assert_eq!(client.has_role(&other, &Role::Pauser), other_pauser);
+    };
+
+    check_roles(false, false, false);
+    client.grant_role(&admin, &other, &Role::Pauser);
+    check_roles(false, false, true);
+    client.grant_role(&admin, &operator, &Role::Moderator);
+    check_roles(true, false, true);
+    client.grant_role(&admin, &operator, &Role::Pauser);
+    check_roles(true, true, true);
+    client.pause(&operator);
+    assert!(client.is_paused());
+    client.unpause(&operator);
+    assert!(!client.is_paused());
+
+    client.revoke_role(&admin, &operator, &Role::Pauser);
+    check_roles(true, false, true);
+    assert!(client.try_pause(&operator).is_err());
+    assert!(!client.is_paused());
+    check_roles(true, false, true);
+    client.pause(&other);
+    assert!(client.is_paused());
+}
+
+#[test]
 fn test_admin_can_grant_and_revoke_roles() {
     let env = Env::default();
     env.mock_all_auths();
