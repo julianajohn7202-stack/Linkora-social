@@ -5583,6 +5583,44 @@ fn test_migrate_follow_graph_rejects_oversized_batch() {
 }
 
 #[test]
+fn test_batch_follow_capacity_and_atomic_rejection() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    env.cost_estimate().budget().reset_unlimited();
+    let (client, _, _) = setup_contract(&env);
+    let follower = Address::generate(&env);
+    let mut targets = Vec::new(&env);
+    for _ in 0..50 {
+        targets.push_back(Address::generate(&env));
+    }
+
+    client.batch_follow(&follower, &targets);
+    assert_eq!(client.get_following(&follower, &0, &50), targets);
+    assert!(client.get_following(&follower, &50, &1).is_empty());
+    let expected = vec![&env, follower];
+    for target in targets.iter() {
+        assert_eq!(client.get_followers(&target, &0, &50), expected);
+    }
+
+    // Keep the existing edges as a baseline for the rejected caller.
+    let fresh = Address::generate(&env);
+    let extra = Address::generate(&env);
+    targets.push_back(extra.clone());
+    assert!(client.get_following(&fresh, &0, &50).is_empty());
+    assert!(client.get_followers(&extra, &0, &50).is_empty());
+    assert!(client.try_batch_follow(&fresh, &targets).is_err());
+    assert!(client.get_following(&fresh, &0, &50).is_empty());
+    for target in targets.iter().take(50) {
+        assert_eq!(client.get_followers(&target, &0, &50), expected);
+    }
+    assert!(client.get_followers(&extra, &0, &50).is_empty());
+}
+
+#[test]
 fn test_duplicate_follow_is_idempotent() {
     // Calling follow(A, B) twice must not increment FollowersCount/FollowingCount
     // beyond 1, and must not create a second index entry for the same edge.
