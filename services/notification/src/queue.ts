@@ -22,6 +22,8 @@ export interface DeadLetterJob<T, State = unknown> extends NotificationQueueJob<
 export interface NotificationQueueOptions {
   maxRetries?: number;
   baseDelayMs?: number;
+  maxDelayMs?: number;
+  random?: () => number;
   concurrency?: number;
 }
 
@@ -30,6 +32,8 @@ export class NotificationQueue<T, State = unknown> {
   private readonly deadLetters: DeadLetterJob<T, State>[] = [];
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly random: () => number;
   private readonly concurrency: number;
   private active = 0;
   private accepting = true;
@@ -42,6 +46,8 @@ export class NotificationQueue<T, State = unknown> {
   ) {
     this.maxRetries = options.maxRetries ?? 3;
     this.baseDelayMs = options.baseDelayMs ?? 1_000;
+    this.maxDelayMs = options.maxDelayMs ?? 30_000;
+    this.random = options.random ?? Math.random;
     this.concurrency = options.concurrency ?? 1;
   }
 
@@ -112,9 +118,10 @@ export class NotificationQueue<T, State = unknown> {
         lastError = error instanceof Error ? error.message : String(error);
         if (error instanceof PermanentDeliveryError) break;
         if (attempt <= this.maxRetries) {
-          await new Promise<void>((resolve) =>
-            setTimeout(resolve, this.baseDelayMs * 2 ** (attempt - 1))
-          );
+          // Full jitter across the capped exponential window, in whole milliseconds.
+          const cap = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** (attempt - 1));
+          const delay = Math.min(cap, Math.floor(this.random() * (cap + 1)));
+          await new Promise<void>((resolve) => setTimeout(resolve, delay));
         }
       }
     }
