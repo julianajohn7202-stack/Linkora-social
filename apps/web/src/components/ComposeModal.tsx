@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useId, useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useWallet } from "./WalletProvider";
 import { useNotification } from "@/contexts/NotificationsContext";
@@ -49,6 +49,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
     txHash: null,
   });
 
+  const counterId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<Element | null>(null);
@@ -488,7 +489,8 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
                       onChange={handleContentChange}
                       onKeyDown={handleKeyDown}
                       placeholder="What's happening?"
-                      maxLength={MAX_CONTENT_LENGTH}
+                      aria-invalid={isOverLimit}
+                      aria-describedby={counterId}
                       disabled={publishState.status !== "idle"}
                       style={styles.textarea}
                     />
@@ -504,7 +506,7 @@ export function ComposeModal({ submitFn = submitPost }: ComposeModalProps = {}) 
 
                     {/* Character counter */}
                     <div style={styles.counterSection}>
-                      <CharacterCounter contentLength={charCount} maxLength={MAX_CONTENT_LENGTH} />
+                      <CharacterCounter id={counterId} contentLength={charCount} maxLength={MAX_CONTENT_LENGTH} />
                     </div>
                   </div>
 
