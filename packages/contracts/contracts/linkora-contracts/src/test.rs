@@ -3902,6 +3902,41 @@ fn test_pool_admin_added_event() {
 }
 
 #[test]
+fn pool_removal_respects_the_active_threshold() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| ledger.sequence_number = 100);
+    env.mock_all_auths();
+    let (client, admin, _) = setup_contract(&env);
+    let token = setup_token(&env, &admin);
+    let pool = symbol_short!("policy");
+    let other = Address::generate(&env);
+    let both = vec![&env, admin.clone(), other.clone()];
+    let remaining = vec![&env, admin.clone()];
+    let recipient = Address::generate(&env);
+    client.create_pool(&admin, &pool, &token, &both, &2);
+    client.pool_deposit(&admin, &pool, &token, &100);
+
+    assert!(client.try_remove_pool_admin(&both, &pool, &other).is_err());
+    assert_eq!(client.get_pool_admins(&pool).unwrap(), both);
+    assert_eq!(client.get_pool(&pool).unwrap().threshold, 2);
+    assert!(client
+        .try_pool_withdraw(&remaining, &pool, &10, &recipient)
+        .is_err());
+    client.pool_withdraw(&both, &pool, &10, &recipient);
+
+    client.update_pool_threshold(&both, &pool, &1);
+    client.remove_pool_admin(&remaining, &pool, &other);
+    assert_eq!(client.get_pool_admins(&pool).unwrap(), remaining);
+    assert_eq!(client.get_pool(&pool).unwrap().threshold, 1);
+    assert!(client
+        .try_pool_withdraw(&vec![&env, other], &pool, &10, &recipient)
+        .is_err());
+    client.pool_withdraw(&remaining, &pool, &10, &recipient);
+    assert_eq!(client.get_pool(&pool).unwrap().balance, 80);
+    assert_eq!(TokenClient::new(&env, &token).balance(&recipient), 20);
+}
+
+#[test]
 fn test_pool_admin_removed_event() {
     let env = Env::default();
     env.mock_all_auths();
