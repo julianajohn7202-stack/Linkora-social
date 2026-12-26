@@ -1,5 +1,7 @@
 "use client";
 
+import { Participation } from "@/components/governance/Participation";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useWalletContext } from "@/components/WalletProvider";
@@ -325,12 +327,10 @@ export default function GovernancePage() {
                         </p>
                       </div>
                       <div className="p-3 rounded-lg bg-[var(--muted)]/40 border border-[var(--border)]">
-                        <p className="text-xs text-[var(--text-muted)] uppercase tracking-wider mb-1">
-                          Effective Quorum
-                        </p>
-                        <p className="text-lg font-semibold text-[var(--foreground)]">
-                          {p.effectiveQuorum}
-                        </p>
+                        <Participation
+                          total={p.votes_for + p.votes_against}
+                          quorum={p.effectiveQuorum}
+                        />
                       </div>
                     </div>
 
