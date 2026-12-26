@@ -5010,6 +5010,39 @@ fn test_tip_cooldown_uses_typed_storage_key() {
 }
 
 #[test]
+fn test_mutual_blocks_clear_independently() {
+    let env = Env::default();
+    env.ledger().with_mut(|ledger| {
+        ledger.sequence_number = 100;
+        ledger.timestamp = 1_700_000_000;
+    });
+    env.mock_all_auths();
+    let (client, _, _) = setup_contract(&env);
+    let alice = Address::generate(&env);
+    let bob = Address::generate(&env);
+    let control = Address::generate(&env);
+
+    let check = |alice_blocks_bob: bool, bob_blocks_alice: bool| {
+        assert_eq!(client.is_blocked(&alice, &bob), alice_blocks_bob);
+        assert_eq!(client.is_blocked(&bob, &alice), bob_blocks_alice);
+        for user in [&alice, &bob] {
+            assert!(!client.is_blocked(user, &control));
+            assert!(!client.is_blocked(&control, user));
+        }
+    };
+
+    check(false, false);
+    client.block_user(&alice, &bob);
+    check(true, false);
+    client.block_user(&bob, &alice);
+    check(true, true);
+    client.unblock_user(&alice, &bob);
+    check(false, true);
+    client.unblock_user(&bob, &alice);
+    check(false, false);
+}
+
+#[test]
 fn test_block_event() {
     let env = Env::default();
     env.mock_all_auths();
