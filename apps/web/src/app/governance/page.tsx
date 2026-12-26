@@ -6,6 +6,7 @@ import { useWalletContext } from "@/components/WalletProvider";
 import { LinkoraClient, GovParameter, GovProposal, GovStatus } from "linkora-sdk";
 import { Address, nativeToScVal } from "@stellar/stellar-sdk";
 import { EmptyStateIllustration } from "@/components/ui/EmptyStateIllustration";
+import { VoteChoice } from "@/components/governance/VoteChoice";
 import { buildSignAndSubmit } from "@/lib/tx";
 
 const RPC_URL = process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? "https://soroban-testnet.stellar.org";
@@ -340,22 +341,12 @@ export default function GovernancePage() {
                       </div>
 
                       {connected && p.status === GovStatus.Active && (
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            onClick={() => handleVote(p.id, true)}
-                            disabled={isVoting}
-                            className="flex-1 sm:flex-none px-4 py-2 bg-green-600/20 text-green-500 hover:bg-green-600/30 border border-green-600/50 rounded-lg transition-colors text-sm font-medium"
-                          >
-                            Vote For
-                          </button>
-                          <button
-                            onClick={() => handleVote(p.id, false)}
-                            disabled={isVoting}
-                            className="flex-1 sm:flex-none px-4 py-2 bg-red-600/20 text-red-500 hover:bg-red-600/30 border border-red-600/50 rounded-lg transition-colors text-sm font-medium"
-                          >
-                            Vote Against
-                          </button>
-                        </div>
+                        <VoteChoice
+                          key={String(p.id)}
+                          proposalId={p.id}
+                          disabled={isVoting}
+                          onConfirm={(choice) => handleVote(p.id, choice === "for")}
+                        />
                       )}
 
                       {connected && p.status === GovStatus.Passed && (
