@@ -8,6 +8,7 @@ export interface Post {
   id: string | number;
   author: string;
   username?: string;
+  avatarUrl?: string;
   content: string;
   tip_total?: string | number;
   like_count?: string | number;

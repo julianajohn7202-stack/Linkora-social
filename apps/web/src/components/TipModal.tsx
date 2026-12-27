@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { TipRecipient } from "./TipRecipient";
 import { useTip } from "@/hooks/useTip";
 import { FeeTooltip } from "@/components/ui/FeeTooltip";
 
 interface TipModalProps {
   postId: number;
   authorName: string;
+  /** Stellar address of the creator being tipped. Used to scope the tip snapshot. */
+  authorAddress: string;
   onClose: () => void;
 }
 
@@ -27,11 +30,11 @@ const SUPPORTED_TOKENS = [
   },
 ];
 
-export function TipModal({ postId, authorName, onClose }: TipModalProps) {
+export function TipModal({ postId, authorName, authorAddress, onClose }: TipModalProps) {
   const [amount, setAmount] = useState("");
   const [tokenIndex, setTokenIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState("");
-  const { status, result, error, tip, reset } = useTip();
+  const { status, result, error, snapshot, tip, reset } = useTip();
 
   const selectedToken = SUPPORTED_TOKENS[tokenIndex];
 
@@ -61,6 +64,7 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
     // Execute transaction via custom hook
     await tip(
       "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN", // Mock user wallet address
+      authorAddress,
       BigInt(postId),
       selectedToken.address,
       amount,
@@ -92,12 +96,34 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
               <div style={styles.successBadge}>✓</div>
               <h3 style={styles.successTitle}>Transaction Successful!</h3>
               <p style={styles.successDesc}>
-                You have tipped <strong>@{authorName}</strong> {amount} {selectedToken.symbol}.
+                You have tipped{" "}
+                <strong>@{snapshot?.recipient ?? authorName}</strong>{" "}
+                {snapshot?.amountRaw ?? amount}{" "}
+                {SUPPORTED_TOKENS.find((t) => t.address === snapshot?.tokenAddress)?.symbol ??
+                  selectedToken.symbol}
+                .
               </p>
               <div style={styles.txBox}>
                 <div style={styles.txRow}>
                   <span style={styles.txLabel}>Transaction Hash</span>
-                  <code style={styles.txHash}>{result.hash.slice(0, 16)}...</code>
+                  <a
+                    href={`https://stellar.expert/explorer/public/tx/${encodeURIComponent(result.hash)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={styles.txHashLink}
+                    // eslint-disable-next-line jsx-a11y/no-autofocus
+                    autoFocus
+                    aria-label={`View transaction ${result.hash.slice(0, 8)}…${result.hash.slice(-6)} on Stellar Expert`}
+                    onMouseEnter={(e) => {
+                      (e.currentTarget as HTMLAnchorElement).style.textDecoration = "underline";
+                    }}
+                    onMouseLeave={(e) => {
+                      (e.currentTarget as HTMLAnchorElement).style.textDecoration = "none";
+                    }}
+                  >
+                    <code style={styles.txHash}>{result.hash.slice(0, 16)}…</code>
+                    <span style={styles.txLinkIcon} aria-hidden="true"> ↗</span>
+                  </a>
                 </div>
                 <div style={styles.txRow}>
                   <span style={styles.txLabel}>Ledger Sequence</span>
@@ -111,8 +137,12 @@ export function TipModal({ postId, authorName, onClose }: TipModalProps) {
           ) : (
             <form onSubmit={handleConfirm} style={styles.form}>
               <div style={styles.recipientBadge}>
-                Tipping <strong style={styles.recipientName}>@{authorName}</strong> for Post #
-                {postId}
+                <TipRecipient
+                  address={authorAddress}
+                  name={authorName}
+                  avatarUrl={avatarUrl}
+                  postId={postId}
+                />
               </div>
 
               {/* Token Selection */}
@@ -240,7 +270,8 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: "460px",
     boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)",
-    overflow: "hidden",
+    maxHeight: "100%",
+    overflowY: "auto",
     display: "flex",
     flexDirection: "column",
   },
@@ -490,6 +521,20 @@ const styles: Record<string, React.CSSProperties> = {
   txHash: {
     color: "#38bdf8",
     fontFamily: "monospace",
+  },
+  txHashLink: {
+    color: "#38bdf8",
+    textDecoration: "none" as const,
+    display: "flex",
+    alignItems: "center",
+    gap: "2px",
+    cursor: "pointer",
+    borderRadius: "4px",
+    outline: "none",
+  },
+  txLinkIcon: {
+    color: "#38bdf8",
+    fontSize: "0.8rem",
   },
   txValue: {
     color: "#f8fafc",
