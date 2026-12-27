@@ -38,19 +38,35 @@ export interface NotificationPayload {
 /** Screen shown when a notification's payload can't be resolved to a specific route. */
 const FALLBACK_ROUTE = "/(tabs)/explore";
 
+export type NotificationRoute =
+  | { type: "post"; path: `/post/${string}` }
+  | { type: "profile"; path: `/profile/${string}` }
+  | { type: "pool"; path: `/pools/${string}` }
+  | { type: "dm"; path: `/dm/${string}` };
+
+const POSITIVE_ID_PATTERN = /^[1-9]\d*$/;
+const STELLAR_ADDRESS_PATTERN = /^G[A-Z2-7]{55}$/;
+
+export function buildNotificationPostRoute(postId: unknown): NotificationRoute | null {
+  if (typeof postId !== "string" && typeof postId !== "number") return null;
+  const value = String(postId);
+  return POSITIVE_ID_PATTERN.test(value) ? { type: "post", path: `/post/${value}` } : null;
+}
+
+export function buildNotificationProfileRoute(address: unknown): NotificationRoute | null {
+  if (typeof address !== "string" || !STELLAR_ADDRESS_PATTERN.test(address)) return null;
+  return { type: "profile", path: `/profile/${address}` };
+}
+
+export function buildNotificationPoolRoute(poolId: unknown): NotificationRoute | null {
+  if (typeof poolId !== "string" && typeof poolId !== "number") return null;
+  const value = String(poolId);
+  return POSITIVE_ID_PATTERN.test(value) ? { type: "pool", path: `/pools/${value}` } : null;
+}
+
 function navigateToDeepLink(value?: string): boolean {
   if (!value) {
     return false;
-  }
-
-  if (
-    value.startsWith("/post/") ||
-    value.startsWith("/profile/") ||
-    value.startsWith("/pools/") ||
-    value.startsWith("/dm/")
-  ) {
-    router.push(value as Parameters<typeof router.push>[0]);
-    return true;
   }
 
   const parsed = parseDeepLink(value);
@@ -70,15 +86,15 @@ function navigateToDeepLink(value?: string): boolean {
 function fallbackRouteFor(data: NotificationPayload): string | null {
   switch (data.type) {
     case "NEW_FOLLOWER":
-      return data.followerAddress ? `/profile/${data.followerAddress}` : null;
+      return buildNotificationProfileRoute(data.followerAddress)?.path ?? null;
     case "TIP_RECEIVED":
     case "LIKE_RECEIVED":
     case "POST_REPORTED":
     case "REPORT_DISMISSED":
     case "POST_REMOVED_BY_MODERATION":
-      return data.postId ? `/post/${data.postId}` : null;
+      return buildNotificationPostRoute(data.postId)?.path ?? null;
     case "POOL_ACTIVITY":
-      return data.poolId ? `/pools/${data.poolId}` : null;
+      return buildNotificationPoolRoute(data.poolId)?.path ?? null;
     default:
       return null;
   }
