@@ -19,6 +19,20 @@ export interface ReputationData {
   updated_ledger: number;
 }
 
+/**
+ * Discriminated union for reputation score display.
+ *
+ * - { kind: "score"; value: number } — a confirmed numeric score, including zero.
+ *   Zero is a meaningful value (no activity yet) and must not be treated as
+ *   missing data (fixes #784).
+ * - { kind: "pending" }              — the request is still in-flight.
+ * - { kind: "unavailable" }          — the request failed or no address is set.
+ */
+export type ReputationScore =
+  | { kind: "score"; value: number }
+  | { kind: "pending" }
+  | { kind: "unavailable" };
+
 interface UseReputationResult {
   reputation: ReputationData | null;
   tier: ReputationTier | null;
