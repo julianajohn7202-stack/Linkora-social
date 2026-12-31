@@ -26,7 +26,7 @@
     "framer-motion": "^12.42.2",
     "linkora-sdk": "workspace:*",
     "lucide-react": "^1.94.0",
-    "next": "15.5.19",
+    "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-textarea-autosize": "^8.5.9",
